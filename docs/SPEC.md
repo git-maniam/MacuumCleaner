@@ -1,0 +1,210 @@
+# MaccumCleaner — Functional Specification (v0.1 draft)
+
+## 1. Purpose and scope
+
+This document specifies an **original** macOS system-maintenance application to be
+built in Rust. It was written after a black-box review of the general
+feature categories found in a popular commercial Mac-cleaning suite (menu labels,
+localization-file category names, app bundle metadata) — not from any decompiled
+source code. No code, assets, text strings, icons, or branding from that product
+are reused anywhere here. Everything below — module names, data structures, UX
+copy, architecture — is original and meant to be rewritten further as you build.
+
+**Product name:** MaccumCleaner (crate/package prefix `maccumcleaner`). Avoid
+names confusingly similar to existing products in this space.
+
+### Non-goals
+- Not a byte-for-byte clone. Feature *categories* are common to this whole class
+  of utility (every "Mac cleaner" app has an uninstaller, a duplicate finder,
+  etc.) — the implementation, UX, data model, and visual design here are ours.
+- Not a kernel extension / system-extension project in v0.1. Everything below
+  operates in user space with standard file-system and process APIs.
+
+## 2. Target platform
+
+- macOS 13+ (Ventura and later), Apple Silicon + Intel (universal binary).
+- Core logic in Rust (`maccumcleaner-core`), reusable from any shell.
+- UI shell: **decided — native SwiftUI** calling into `maccumcleaner-core` via a
+  C ABI / `uniffi` binding. Gives a modern native look/feel and easy access to
+  AppKit-only APIs (Full Disk Access prompts, Login Items API, NSWorkspace, etc.).
+  Rust remains the preferred stack for all logic; the Swift layer is UI only.
+  (Tauri was considered and not chosen.)
+- The CLI crate (`maccumcleaner-cli`) lets you build and test the core engine
+  independently of the UI.
+
+## 3. High-level feature map
+
+Based on the category structure observed (names below are our own labels, not
+copied from any other product):
+
+| Module | Purpose |
+|---|---|
+| `overview` | Dashboard: total/used/free disk space, a breakdown of space by our own category buckets, "space we could reclaim" estimate. |
+| `cleanup` | Scans and removes safe-to-delete junk: caches, logs, old updater leftovers, trash, language files the user doesn't use, broken login items. Always shows a review list before deleting; nothing is removed without explicit confirmation. |
+| `speedup` | Lists login items / launch agents & daemons the user can disable; shows memory pressure and top memory consumers; lets the user free inactive memory. |
+| `uninstaller` | Lists installed applications; when the user removes one, also finds and offers to remove that app's leftover support files, caches, preferences, and launch agents ("leftovers"). |
+| `file_manager` | Lightweight file browser focused on large/old/rarely-used files, with quick actions (reveal in Finder, move to Trash, add to skip list). |
+| `biggest_files` | Finds the largest files/folders across chosen locations, sortable, with previews. |
+| `duplicates` | Finds duplicate files by content hash (not just name/size), groups them, lets the user keep one copy per group. |
+| `hidden_files` | Finds hidden files/folders left behind by uninstalled or misbehaving apps, outside the normal app-support locations. |
+| `disk_map` | Visual treemap of disk usage by folder, for manual exploration. |
+| `browser_extensions` | Lists installed extensions for supported browsers and lets the user disable/remove them. |
+| `skip_list` | Cross-cutting: user-managed exclusion list — paths that scans should never touch or suggest for deletion. |
+| `licensing` | Trial/paid state, license activation, feature gating for a free vs. pro tier. |
+| `permissions` | Wraps the macOS permission dance (Full Disk Access, Automation/AppleEvents, Photos, etc.) with clear, honest explanations of *why* each is requested. |
+
+## 4. Cross-cutting architecture
+
+```
+maccumcleaner/
+├── crates/
+│   ├── maccumcleaner-core/     # all scanning/cleaning logic, no UI dependency
+│   └── maccumcleaner-cli/      # thin CLI over maccumcleaner-core, for dev/testing
+└── docs/
+    └── SPEC.md            # this file
+```
+
+### 4.1 Core data model (`maccumcleaner-core::model`)
+
+```rust
+/// A single file-system entity a scan has flagged.
+pub struct ScanItem {
+    pub path: PathBuf,
+    pub size_bytes: u64,
+    pub kind: ItemKind,
+    pub modified_at: SystemTime,
+    pub reason: String,       // human-readable "why this is listed"
+    pub safe_to_remove: bool, // heuristic confidence flag — UI should still ask
+}
+
+pub enum ItemKind {
+    Cache, Log, TrashItem, Leftover, Duplicate, HiddenOrphan,
+    LargeFile, LanguagePack, BrowserExtension, LoginItem,
+}
+
+/// Grouping used by every scanner module.
+pub struct ScanCategory {
+    pub id: &'static str,
+    pub title: String,
+    pub items: Vec<ScanItem>,
+    pub total_size_bytes: u64,
+}
+
+/// Result returned by any scanner.
+pub struct ScanReport {
+    pub category: ScanCategory,
+    pub scanned_paths: usize,
+    pub duration: Duration,
+}
+```
+
+### 4.2 Scanner trait
+
+```rust
+pub trait Scanner {
+    /// Human-readable id, e.g. "cleanup.caches"
+    fn id(&self) -> &'static str;
+    /// Run the scan. Must never delete anything — scanning and acting are
+    /// always separate steps so the UI can show a review screen.
+    fn scan(&self, ctx: &ScanContext) -> Result<ScanReport, ScanError>;
+}
+
+pub trait Remover {
+    /// Move the given items to Trash (preferred) or delete, per settings.
+    /// Must respect the skip list and must be reversible where possible
+    /// (Trash, not unlink, by default).
+    fn remove(&self, items: &[ScanItem], opts: &RemoveOptions) -> Result<RemoveReport, RemoveError>;
+}
+```
+
+### 4.3 Safety rules (apply to every module)
+1. **Scan ≠ delete.** No scanner ever deletes; only an explicit, user-approved
+   `Remover::remove` call does, and it defaults to moving to Trash.
+2. **Skip list is checked everywhere**, before an item is even shown as
+   removable.
+3. **Nothing outside the user's home directory and explicitly-granted locations**
+   is touched without Full Disk Access having been granted and explained.
+4. **Dry-run mode** for every scanner, so the CLI and tests can run without
+   touching the real file system (inject a virtual `ScanContext` root).
+
+## 5. Module specs (v0.1 depth — flesh out before implementing)
+
+### 5.1 `overview`
+- Input: nothing (reads volume stats).
+- Output: `{ total, used, free, reclaimable_estimate, category_breakdown }`.
+- Uses `statfs`/`DiskArbitration`-equivalent crate, or shells out to `diskutil`
+  initially, swap for a native binding later.
+
+### 5.2 `cleanup`
+- Sub-scanners: `caches`, `logs`, `trash`, `updater_leftovers`, `unused_languages`.
+- Each sub-scanner is its own `Scanner` impl so categories can be toggled
+  independently in the UI/settings.
+- Known safe cache roots to start from: `~/Library/Caches`, per-app caches under
+  `~/Library/Application Support/*/Cache*`, `~/Library/Logs`. (Confirm paths
+  against current macOS docs — do not assume for System locations.)
+
+### 5.3 `speedup`
+- Login items: read `~/Library/LaunchAgents`, `/Library/LaunchAgents`,
+  `/Library/LaunchDaemons` (read-only listing first; disabling requires either
+  `launchctl` or the modern `SMAppService` APIs — needs a native/Swift bridge).
+- Memory: shell `vm_stat` initially for a v0.1 read-only view; purging memory
+  is an OS-level action with real risk — treat as a stretch goal, not v0.1.
+
+### 5.4 `uninstaller`
+- List `/Applications` + `~/Applications` bundles, read `Info.plist` for name/
+  bundle id/version.
+- Leftover search: look for files under `~/Library/{Application Support,
+  Caches, Preferences, Logs, Saved Application State}` whose name or bundle id
+  fuzzy-matches the removed app. Always show matches for confirmation — fuzzy
+  matching is a heuristic, not a guarantee.
+
+### 5.5 `file_manager` / `biggest_files`
+- Walk from user-chosen roots (default: home folder), parallel directory walk
+  (e.g. `ignore`/`walkdir` crates), stream results incrementally to the UI
+  rather than blocking until the whole scan finishes.
+
+### 5.6 `duplicates`
+- Two-pass: (1) group by size, (2) hash only same-size groups (xxhash/blake3
+  for speed), confirm with full-byte compare on hash collision before calling
+  two files duplicates.
+
+### 5.7 `hidden_files`
+- List dotfiles/dot-folders under configured roots that don't belong to a
+  known, currently-installed app — flag as "orphaned," never auto-remove.
+
+### 5.8 `disk_map`
+- Build a tree of `(path, size)` from a single recursive scan, expose it as
+  data; treemap rendering is a UI-layer concern (e.g. squarified treemap
+  algorithm), not core logic.
+
+### 5.9 `browser_extensions`
+- Start with Chromium-based browsers (`~/Library/Application Support/<Browser>/
+  Default/Extensions`) and Safari (`sfltool`/extension plist). Each browser is
+  its own small adapter implementing a common `ExtensionSource` trait.
+
+### 5.10 `skip_list`
+- Simple persisted `Vec<PathBuf>` (or glob patterns) in app support storage;
+  exposed as a shared service every scanner takes a reference to.
+
+### 5.11 `licensing`
+- v0.1: a `LicenseState { Trial { days_left }, Licensed, Expired }` enum and a
+  trait `LicenseBackend` so you can swap in whatever licensing provider/
+  cryptographic scheme you choose later (own server, Paddle, Gumroad, etc.).
+  **Do not reuse any other vendor's license-check cryptography or endpoints.**
+
+### 5.12 `permissions`
+- One function per permission (`ensure_full_disk_access()`, etc.) that returns
+  a typed status and a short, honest, original explanation string for the UI
+  to show — written by you, in your own words, for your own feature set.
+
+## 6. Privacy & telemetry stance (fill in before shipping)
+- Decide and document: what, if anything, is sent off-device (crash reports?
+  anonymous usage counts?). Default to **nothing** until you decide otherwise.
+
+## 7. Open questions to resolve before v0.1 code freeze
+- [x] UI shell: native SwiftUI over Rust core (decided).
+- [ ] Product name, bundle id, icon, pricing/licensing model.
+- [ ] Which categories ship in v0.1 vs. later (suggest: overview, cleanup,
+      uninstaller, biggest_files, duplicates first; speedup/browser_extensions/
+      disk_map/hidden_files later).
+- [ ] Code-signing & notarization pipeline.

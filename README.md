@@ -1,1 +1,24 @@
-# MacuumCleaner
+# MaccumCleaner
+
+An original macOS system-maintenance app, built from scratch in Rust.
+
+- Spec: [`docs/SPEC.md`](docs/SPEC.md) — read this first. It records the
+  feature categories this kind of app typically has (dashboard, junk cleanup,
+  uninstaller, duplicate finder, etc.), written in our own words from
+  black-box observation, with an original architecture and data model.
+- `crates/maccumcleaner-core` — all scanning/cleaning logic, UI-agnostic.
+- `crates/maccumcleaner-cli` — a thin CLI for exercising the core engine while the
+  SwiftUI shell (see spec §2) exists.
+
+## Status
+
+Skeleton only. Every scanner module is a stub returning `todo!()` or an empty
+report — nothing here scans or deletes real files yet. Flesh out one module at
+a time, starting with `overview` and `cleanup` per the spec's open questions.
+
+## Getting started
+
+```bash
+cd crates/maccumcleaner-cli
+cargo run -- overview
+```

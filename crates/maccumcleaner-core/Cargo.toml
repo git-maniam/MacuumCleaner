@@ -1,0 +1,15 @@
+[package]
+name = "maccumcleaner-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Scanning/cleaning engine for MaccumCleaner. UI-agnostic."
+
+[dependencies]
+thiserror = "1"
+walkdir = "2"
+blake3 = "1"
+
+[dev-dependencies]
+tempfile = "3"
