@@ -56,7 +56,7 @@ Safety rules from SPEC §4.3 to preserve in any implementation: skip list checke
 | duplicates | duplicates.rs | DONE. `find_duplicates(ctx)`, `DuplicatesScanner` |
 | disk_map | disk_map.rs | DONE. `build_disk_map(ctx, max_depth) -> DiskMapNode` |
 | speedup | speedup.rs | DONE (read-only). `list_login_items`, `parse_vm_stat`, `get_memory_stats`; system dirs mapped under `<root>/system/Library/...` (convention to confirm) |
-| browser_extensions | browser_extensions.rs | DONE (Chromium + `SafariSource`; Safari plist keys under AppExtensions/ are UNVERIFIED assumptions — check on a real Mac, needs Full Disk Access). `ExtensionSource::list_extensions(&ctx)` |
+| browser_extensions | browser_extensions.rs | DONE (Chromium + `SafariSource`; Safari reader VERIFIED against a real Mac: single `AppExtensions/Extensions.plist` keyed `"<bundle id> (<TEAMID>)"`; no name/version/enabled available; informational only (path is the shared plist, never removable); needs Full Disk Access). `ExtensionSource::list_extensions(&ctx)` |
 | licensing, permissions | licensing.rs, permissions.rs | DONE. `TrialBackend` (14d), `ensure_full_disk_access()` |
 | skip_list | skip_list.rs | DONE. `add` now returns `io::Result`; `save/load/default_path` |
 | FFI | crates/maccumcleaner-ffi | DONE. C ABI (JSON in/out): `mc_scan(scanner_id, root)`, `mc_overview(root)`, `mc_remove(items_json, root, move_to_trash)`, `mc_free_string`; header `include/maccumcleaner.h`; catch_unwind on all; mc_remove re-checks skip list, trash = `<root>/.Trash`. mc_remove now validates every path: absolute, no `.`/`..`, parent canonicalized, strict descendant of canonical root (symlink escapes rejected); skip list matched in raw + canonical form (6 tests) |
@@ -65,6 +65,6 @@ Safety rules from SPEC §4.3 to preserve in any implementation: skip list checke
 
 ### Next (core, CLI remove flow, FFI all implemented)
 1. (done) mc_remove hardened. Possible follow-up: canonical-form skip-list matching in `SkipList::contains` itself (macOS /var vs /private/var) for CLI/other callers.
-2. Verify Safari plist keys on a real Mac (FDA needed); confirm speedup `<root>/system/` convention.
+2. (done) Safari format verified; confirm speedup `<root>/system/` convention.
 3. SwiftUI shell: consume `maccumcleaner-ffi` (static lib + `include/maccumcleaner.h`).
 4. Your decisions (SPEC §6/§7): product name, bundle id, v0.1 scope, signing/notarization, license choice.

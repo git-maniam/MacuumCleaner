@@ -129,11 +129,17 @@ impl ExtensionSource for ChromiumSource {
 }
 
 /// Adapter for Safari app extensions, read from
-/// `<root>/Library/Containers/com.apple.Safari/Data/Library/Safari/AppExtensions/*.plist`.
+/// `<root>/Library/Containers/com.apple.Safari/Data/Library/Safari/AppExtensions/Extensions.plist`.
 ///
-/// That container is TCC-protected: reading it requires Full Disk Access. When
-/// the directory is absent or unreadable this yields an empty list rather than
-/// an error.
+/// Format (verified on a real macOS install): one dictionary whose keys look
+/// like `"<bundle id> (<team id>)"`, each mapping to metadata such as
+/// `AddedDate` and `WebsiteAccess`. There is no display name, version, or
+/// enabled flag in this file, so name falls back to the bundle id and
+/// `enabled` is reported as true. The reported `path` is the shared plist, so
+/// these entries are informational only and must never be offered for removal.
+///
+/// The container is TCC-protected: reading it requires Full Disk Access.
+/// When the file is absent or unreadable this yields an empty list.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SafariSource;
 
@@ -149,49 +155,32 @@ impl ExtensionSource for SafariSource {
     }
 
     fn list_extensions(&self, ctx: &ScanContext) -> Result<Vec<BrowserExtension>, ScanError> {
-        let dir = ctx
-            .root
-            .join("Library/Containers/com.apple.Safari/Data/Library/Safari/AppExtensions");
-        let Ok(rd) = fs::read_dir(&dir) else {
+        let path = ctx.root.join(
+            "Library/Containers/com.apple.Safari/Data/Library/Safari/AppExtensions/Extensions.plist",
+        );
+        if ctx.is_skipped(&path) {
+            return Ok(Vec::new());
+        }
+        let Some(dict) = plist::Value::from_file(&path).ok().and_then(|v| v.into_dictionary())
+        else {
             return Ok(Vec::new());
         };
-        let mut files: Vec<PathBuf> = rd
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "plist") && p.is_file())
+        let mut out: Vec<BrowserExtension> = dict
+            .keys()
+            .map(|key| {
+                // Strip the trailing " (TEAMID)" suffix.
+                let id = key.rsplit_once(" (").map_or(key.as_str(), |(id, _)| id).to_string();
+                BrowserExtension {
+                    browser: "Safari".to_string(),
+                    name: id.clone(),
+                    id,
+                    version: String::new(),
+                    enabled: true,
+                    path: path.clone(),
+                }
+            })
             .collect();
-        files.sort();
-        let mut out = Vec::new();
-        for path in files {
-            if ctx.is_skipped(&path) {
-                continue;
-            }
-            let Some(dict) = plist::Value::from_file(&path).ok().and_then(|v| v.into_dictionary())
-            else {
-                continue;
-            };
-            let get = |k: &str| {
-                dict.get(k)
-                    .and_then(|v| v.as_string())
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-            };
-            let stem = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let id = get("CFBundleIdentifier").unwrap_or_else(|| stem.clone());
-            out.push(BrowserExtension {
-                browser: "Safari".to_string(),
-                name: get("CFBundleDisplayName").or_else(|| get("CFBundleName")).unwrap_or(stem),
-                id,
-                version: get("CFBundleShortVersionString")
-                    .or_else(|| get("CFBundleVersion"))
-                    .unwrap_or_default(),
-                enabled: dict.get("Enabled").and_then(|v| v.as_boolean()).unwrap_or(true),
-                path,
-            });
-        }
+        out.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(out)
     }
 }
@@ -495,27 +484,21 @@ mod tests {
     }
 
     #[test]
-    fn safari_lists_plists_and_degrades() {
+    fn safari_reads_real_format_and_degrades() {
         let t = tempfile::tempdir().unwrap();
         let ctx = ScanContext::new(t.path());
         assert!(SafariSource.list_extensions(&ctx).unwrap().is_empty());
         let d = t.path().join("Library/Containers/com.apple.Safari/Data/Library/Safari/AppExtensions");
-        let pl = |body: &str| format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>{body}</dict></plist>");
-        write(&d.join("a.plist"), &pl("<key>CFBundleDisplayName</key><string>Alpha</string><key>CFBundleIdentifier</key><string>com.x.alpha</string><key>CFBundleShortVersionString</key><string>3.1</string><key>Enabled</key><false/>"));
-        write(&d.join("b.plist"), &pl(""));
-        write(&d.join("bad.plist"), "garbage");
-        write(&d.join("note.txt"), "x");
+        write(&d.join("Extensions.plist"), "garbage");
+        assert!(SafariSource.list_extensions(&ctx).unwrap().is_empty());
+        write(&d.join("Extensions.plist"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+            <key>com.acme.b.safari (TEAM123)</key><dict><key>AddedDate</key><date>2026-06-26T07:36:53Z</date></dict>\
+            <key>com.acme.a.safari (TEAM123)</key><dict/></dict></plist>");
         let list = SafariSource.list_extensions(&ctx).unwrap();
         assert_eq!(list.len(), 2);
-        assert_eq!(list[0].name, "Alpha");
-        assert_eq!(list[0].id, "com.x.alpha");
-        assert_eq!(list[0].version, "3.1");
-        assert!(!list[0].enabled);
-        assert_eq!(list[1].name, "b");
-        assert!(list[1].enabled);
-        let rep = BrowserExtensionsScanner.scan(&ctx).unwrap();
-        assert_eq!(rep.category.items.len(), 2);
+        assert_eq!(list[0].id, "com.acme.a.safari");
+        assert_eq!(list[1].name, "com.acme.b.safari");
+        assert!(list[0].enabled);
     }
 
     #[test]
