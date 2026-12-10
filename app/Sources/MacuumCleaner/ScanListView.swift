@@ -156,8 +156,8 @@ struct SearchSortBar: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if removable && model.isFiltering {
-                Button("Select all matches") { model.selectVisible(true) }
-                Button("Clear matches") { model.selectVisible(false) }
+                Button("Select matches") { model.selectVisible(true) }
+                Button("Clear") { model.selectVisible(false) }
             }
         }
     }
