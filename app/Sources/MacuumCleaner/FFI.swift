@@ -126,6 +126,18 @@ enum Core {
         }.value
     }
 
+    /// One admin password prompt for several protected apps.
+    static func removeAppsAdmin(_ apps: [(bundlePath: String, leftovers: [ScanItem])]) async throws -> RemoveResult {
+        try await Task.detached(priority: .userInitiated) {
+            struct In: Encodable { let bundle_path: String; let leftovers: [ScanItem] }
+            let json = try JSONEncoder().encode(apps.map { In(bundle_path: $0.bundlePath, leftovers: $0.leftovers) })
+            guard let s = String(data: json, encoding: .utf8) else {
+                throw FFIError(message: "encoding failed")
+            }
+            return try decode(RemoveResult.self, try take(mc_remove_apps_admin(s, root)))
+        }.value
+    }
+
     static func loginItems() async throws -> [LoginItem] {
         try await Task.detached(priority: .userInitiated) {
             try decode([LoginItem].self, try take(mc_login_items(root)))

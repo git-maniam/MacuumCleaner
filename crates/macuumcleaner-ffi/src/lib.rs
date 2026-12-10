@@ -409,23 +409,39 @@ fn unique_in(trash: &std::path::Path, name: &std::ffi::OsStr) -> PathBuf {
     cand
 }
 
-/// Move a validated bundle to the Trash with administrator rights (native
-/// macOS password prompt via osascript), then hand ownership to the user so
-/// the Trash item can be restored or emptied normally.
-fn admin_move_to_trash(bundle: &std::path::Path, trash: &std::path::Path) -> Result<(), String> {
+/// Move validated bundles to the Trash with administrator rights using ONE
+/// native macOS password prompt (osascript), then hand ownership to the user
+/// so the Trash items can be restored or emptied normally. Each bundle is
+/// attempted independently; callers check which paths still exist afterwards.
+fn admin_move_to_trash(bundles: &[PathBuf], trash: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(trash).map_err(|e| format!("cannot prepare Trash: {e}"))?;
-    let name = bundle.file_name().ok_or("bad bundle path")?;
-    let dest = unique_in(trash, name);
     let uid = unsafe { libc::getuid() };
-    let cmd = format!(
-        "/bin/mv {} {} && /usr/sbin/chown -R {} {}",
-        sh_quote(&bundle.to_string_lossy()),
-        sh_quote(&dest.to_string_lossy()),
-        uid,
-        sh_quote(&dest.to_string_lossy()),
-    );
+    let mut taken: Vec<PathBuf> = Vec::new();
+    let mut steps: Vec<String> = Vec::new();
+    for bundle in bundles {
+        let name = bundle.file_name().ok_or("bad bundle path")?;
+        let mut dest = unique_in(trash, name);
+        // unique_in only sees the disk; avoid clashes within this batch too.
+        let mut n = 2;
+        while taken.contains(&dest) {
+            let stem = PathBuf::from(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let ext = PathBuf::from(name).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+            dest = trash.join(format!("{stem} batch{n}{ext}"));
+            n += 1;
+        }
+        taken.push(dest.clone());
+        steps.push(format!(
+            "/bin/mv {} {} && /usr/sbin/chown -R {} {}",
+            sh_quote(&bundle.to_string_lossy()),
+            sh_quote(&dest.to_string_lossy()),
+            uid,
+            sh_quote(&dest.to_string_lossy()),
+        ));
+    }
+    // `;` so one failing app does not stop the others.
+    let cmd = steps.join("; ");
     let script = format!(
-        "do shell script \"{}\" with administrator privileges with prompt \"MacuumCleaner needs permission to move a protected app to the Trash.\"",
+        "do shell script \"{}\" with administrator privileges with prompt \"MacuumCleaner needs permission to move protected apps to the Trash.\"",
         as_escape(&cmd)
     );
     let out = std::process::Command::new("/usr/bin/osascript")
@@ -440,39 +456,82 @@ fn admin_move_to_trash(bundle: &std::path::Path, trash: &std::path::Path) -> Res
         if err.contains("-128") {
             Err("administrator permission was cancelled".to_string())
         } else {
+            // The last step may have failed while earlier ones succeeded.
             Err(format!("administrator move failed: {}", err.trim()))
         }
     }
 }
 
-fn remove_app_admin_impl(
-    bundle_path: &str,
-    leftovers_json: &str,
+#[derive(Deserialize)]
+struct AdminAppIn {
+    bundle_path: String,
+    #[serde(default)]
+    leftovers: Vec<InItem>,
+}
+
+fn remove_apps_admin_impl(
+    apps_json: &str,
     root: &str,
     system_apps: &std::path::Path,
 ) -> Result<String, String> {
-    let parsed: Vec<InItem> =
-        serde_json::from_str(leftovers_json).map_err(|e| format!("invalid leftovers_json: {e}"))?;
+    let apps: Vec<AdminAppIn> =
+        serde_json::from_str(apps_json).map_err(|e| format!("invalid apps_json: {e}"))?;
+    if apps.is_empty() || apps.len() > 50 {
+        return Err("expected between 1 and 50 apps".to_string());
+    }
     let ctx = context(root);
     let canon_root = std::fs::canonicalize(&ctx.root).map_err(|e| format!("invalid root: {e}"))?;
-    let bundle = validate_bundle(&canon_root, bundle_path, system_apps)?;
-    if ctx.is_skipped(&bundle) {
-        return Err("bundle is on the skip list".to_string());
+    // Validate EVERYTHING before the password prompt.
+    let mut plan: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+    for a in apps {
+        let bundle = validate_bundle(&canon_root, &a.bundle_path, system_apps)?;
+        if ctx.is_skipped(&bundle) {
+            return Err(format!("bundle is on the skip list: {}", bundle.display()));
+        }
+        let mut left = Vec::new();
+        for i in a.leftovers {
+            let p = validate_path(&canon_root, &i.path)?;
+            if p.symlink_metadata().is_ok() {
+                left.push(p);
+            }
+        }
+        plan.push((bundle, left));
     }
-    let mut left = Vec::new();
-    for i in parsed {
-        let p = validate_path(&canon_root, &i.path)?;
-        if p.symlink_metadata().is_ok() {
-            left.push(p); // earlier attempt may already have removed some
+    let bundles: Vec<PathBuf> = plan.iter().map(|(b, _)| b.clone()).collect();
+    let trash = canon_root.join(".Trash");
+    let prompt_result = admin_move_to_trash(&bundles, &trash);
+    // Judge by what actually happened on disk.
+    let mut acc = RemoveDto { removed: Vec::new(), skipped: Vec::new(), freed_bytes: 0 };
+    let mut leftovers_all = Vec::new();
+    for (bundle, left) in plan {
+        if bundle.symlink_metadata().is_err() {
+            acc.removed.push(bundle.to_string_lossy().into_owned());
+            leftovers_all.extend(left);
+        } else {
+            acc.skipped.push(bundle.to_string_lossy().into_owned());
         }
     }
-    admin_move_to_trash(&bundle, &canon_root.join(".Trash"))?;
-    let first = RemoveDto {
-        removed: vec![bundle.to_string_lossy().into_owned()],
-        skipped: Vec::new(),
-        freed_bytes: 0,
-    };
-    merge_leftovers(first, left, &ctx, &canon_root, true)
+    if acc.removed.is_empty() {
+        prompt_result?;
+    }
+    merge_leftovers(acc, leftovers_all, &ctx, &canon_root, true)
+}
+
+/// Batch administrator removal: moves every listed app bundle to the Trash
+/// behind a SINGLE macOS password prompt, then removes each app's leftovers
+/// normally. `apps_json` = `[{"bundle_path":..., "leftovers":[ScanItem...]}]`.
+///
+/// # Safety
+/// Pointers must be null or valid NUL-terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn mc_remove_apps_admin(apps_json: *const c_char, root: *const c_char) -> *mut c_char {
+    guard(|| {
+        remove_apps_admin_impl(
+            arg(apps_json, "apps_json")?,
+            arg(root, "root")?,
+            std::path::Path::new("/Applications"),
+        )
+    })
 }
 
 /// Like `mc_remove_app` but moves the app bundle with administrator rights
@@ -488,12 +547,10 @@ pub unsafe extern "C" fn mc_remove_app_admin(
     root: *const c_char,
 ) -> *mut c_char {
     guard(|| {
-        remove_app_admin_impl(
-            arg(bundle_path, "bundle_path")?,
-            arg(leftovers_json, "leftovers_json")?,
-            arg(root, "root")?,
-            std::path::Path::new("/Applications"),
-        )
+        let left: serde_json::Value = serde_json::from_str(arg(leftovers_json, "leftovers_json")?)
+            .map_err(|e| format!("invalid leftovers_json: {e}"))?;
+        let apps = serde_json::json!([{ "bundle_path": arg(bundle_path, "bundle_path")?, "leftovers": left }]);
+        remove_apps_admin_impl(&apps.to_string(), arg(root, "root")?, std::path::Path::new("/Applications"))
     })
 }
 

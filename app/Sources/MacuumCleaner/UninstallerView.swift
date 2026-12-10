@@ -8,6 +8,7 @@ final class UninstallerModel: ObservableObject {
     @Published var loaded = false
     @Published var error: String?
     @Published var message: String?
+    @Published var selected: Set<String> = []
 
     func load() async {
         loading = true; error = nil
@@ -22,6 +23,7 @@ struct UninstallerView: View {
     @State private var sortKey = "Size"
     @State private var ascending = false
     @State private var chosen: AppInfo?
+    @State private var batch = false
 
     private var filtered: [AppInfo] {
         let q = search.trimmingCharacters(in: .whitespaces)
@@ -52,6 +54,12 @@ struct UninstallerView: View {
                 }.pickerStyle(.segmented).frame(width: 200).labelsHidden()
                 Button { ascending.toggle() } label: { Image(systemName: ascending ? "arrow.up" : "arrow.down") }
                 Spacer()
+                if !model.selected.isEmpty {
+                    Button(role: .destructive) { batch = true } label: {
+                        Label("Uninstall \(model.selected.count) selected…", systemImage: "trash")
+                    }.buttonStyle(.borderedProminent).tint(.red)
+                    Button("Clear") { model.selected.removeAll() }
+                }
                 Button { Task { await model.load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .disabled(model.loading)
             }
@@ -62,6 +70,12 @@ struct UninstallerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(filtered) { app in
+                    HStack(spacing: 10) {
+                        Toggle("", isOn: Binding(
+                            get: { model.selected.contains(app.bundle_path) },
+                            set: { on in
+                                if on { model.selected.insert(app.bundle_path) } else { model.selected.remove(app.bundle_path) }
+                            })).labelsHidden()
                     Button { chosen = app } label: {
                         HStack(spacing: 12) {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: app.bundle_path))
@@ -75,6 +89,7 @@ struct UninstallerView: View {
                             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                    }
                 }
                 .scrollContentBackground(.hidden)
                 .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -82,6 +97,13 @@ struct UninstallerView: View {
         }
         .padding(24)
         .task { if !model.loaded { await model.load() } }
+        .sheet(isPresented: $batch) {
+            BatchUninstallSheet(apps: model.apps.filter { model.selected.contains($0.bundle_path) }) { msg in
+                model.message = msg
+                model.selected.removeAll()
+                Task { await model.load() }
+            }
+        }
         .sheet(item: $chosen) { app in
             AppLeftoversSheet(app: app) { msg in
                 model.message = msg
@@ -203,6 +225,117 @@ struct AppLeftoversSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This app is owned by the system, so macOS will ask for your password to move it to the Trash. Only this app is affected.")
+        }
+    }
+}
+
+
+/// Uninstall several apps at once. Protected (root-owned) apps are collected
+/// and moved behind a single administrator password prompt.
+struct BatchUninstallSheet: View {
+    let apps: [AppInfo]
+    let onDone: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var leftovers: [String: [ScanItem]] = [:]
+    @State private var loading = true
+    @State private var working = false
+    @State private var error: String?
+    @State private var confirming = false
+
+    private func chosen(_ app: AppInfo) -> [ScanItem] {
+        (leftovers[app.bundle_path] ?? []).filter(\.safe_to_remove)
+    }
+    private var totalBytes: UInt64 {
+        apps.reduce(0) { $0 + $1.size + chosen($1).reduce(0) { $0 + $1.size } }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Uninstall \(apps.count) apps").font(.title2.weight(.bold))
+            Text("Each app and its safe leftover files go to the Trash. Review-level leftovers are kept; use a single app's screen to pick those.")
+                .font(.callout).foregroundStyle(.secondary)
+            if let e = error { Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout) }
+            List(apps) { app in
+                HStack(spacing: 10) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.bundle_path)).resizable().frame(width: 32, height: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(app.name).font(.body.weight(.medium))
+                        Text(loading ? "Looking for leftovers…" : "\(chosen(app).count) leftover item(s)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(formatBytes(app.size + chosen(app).reduce(0) { $0 + $1.size }))
+                        .font(.callout).monospacedDigit()
+                }
+            }.frame(minHeight: 220)
+            HStack {
+                Text("Total: \(formatBytes(totalBytes))").font(.callout.weight(.semibold))
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
+                Button(role: .destructive) { confirming = true } label: {
+                    Label(working ? "Working…" : "Uninstall all…", systemImage: "trash")
+                }.buttonStyle(.borderedProminent).tint(.red).disabled(loading || working)
+            }
+        }
+        .padding(22).frame(width: 600, height: 500)
+        .task {
+            for app in apps {
+                if let r = try? await Core.leftovers(bundlePath: app.bundle_path) {
+                    leftovers[app.bundle_path] = r.items
+                }
+            }
+            loading = false
+        }
+        .confirmationDialog("Move \(apps.count) apps and their leftovers to the Trash?",
+                            isPresented: $confirming, titleVisibility: .visible) {
+            Button("Move to Trash (\(formatBytes(totalBytes)))", role: .destructive) { run() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Items go to the Trash and can be restored. If some apps are protected by macOS you will be asked for your password once.")
+        }
+    }
+
+    private func run() {
+        working = true; error = nil
+        Task {
+            var done: [String] = []
+            var failed: [String] = []
+            var needAdmin: [AppInfo] = []
+            var freed: UInt64 = 0
+            var skippedLeft = 0
+            for app in apps {
+                do {
+                    let r = try await Core.removeApp(bundlePath: app.bundle_path, leftovers: chosen(app))
+                    done.append(app.name); freed += r.freed_bytes; skippedLeft += r.skipped.count
+                } catch {
+                    let m = error.localizedDescription
+                    if m.localizedCaseInsensitiveContains("permission denied") || m.contains("os error 13") {
+                        needAdmin.append(app)
+                    } else { failed.append("\(app.name): \(m)") }
+                }
+            }
+            if !needAdmin.isEmpty {
+                do {
+                    let r = try await Core.removeAppsAdmin(needAdmin.map { ($0.bundle_path, chosen($0)) })
+                    let removedBundles = Set(r.removed)
+                    for a in needAdmin {
+                        if removedBundles.contains(a.bundle_path) || !FileManager.default.fileExists(atPath: a.bundle_path) {
+                            done.append(a.name)
+                        } else { failed.append("\(a.name): not removed") }
+                    }
+                    freed += r.freed_bytes
+                } catch {
+                    failed.append(contentsOf: needAdmin.map { "\($0.name): \(error.localizedDescription)" })
+                }
+            }
+            working = false
+            if failed.isEmpty {
+                onDone("Uninstalled \(done.count) app(s), freed \(formatBytes(freed))"
+                       + (skippedLeft > 0 ? "; \(skippedLeft) protected leftover(s) kept (grant Full Disk Access to remove them)" : ""))
+                dismiss()
+            } else {
+                error = "Uninstalled \(done.count); failed:\n" + failed.joined(separator: "\n")
+            }
         }
     }
 }
