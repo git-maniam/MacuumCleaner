@@ -287,7 +287,9 @@ struct ScanResultList: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(model.isFiltering
+            Text(model.selectedItems.contains(where: { $0.path.contains("/.Trash/") })
+                 ? "Items already in the Trash are deleted permanently and cannot be restored. Everything else goes to the Trash."
+                 : model.isFiltering
                  ? "Only the selected items matching \"\(model.query)\" are moved; everything else is untouched. They can be restored from the Trash."
                  : "Items are moved to the Trash and can be restored from there.")
         }

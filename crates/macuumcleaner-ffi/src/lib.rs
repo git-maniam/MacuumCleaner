@@ -278,9 +278,24 @@ fn remove_validated(
         }
     }
     let remover = FsRemover::new(skip, canon_root.join(".Trash"));
-    let opts = RemoveOptions { move_to_trash };
-    let rep = if lenient { remover.remove_lenient(&items, &opts) } else { remover.remove(&items, &opts) }
-        .map_err(|e| e.to_string())?;
+    // Items already inside the Trash are deleted for real: moving them "to the
+    // Trash" would just shuffle them around inside it (this is "Empty Trash").
+    let trash_dir = canon_root.join(".Trash");
+    let (in_trash, others): (Vec<ScanItem>, Vec<ScanItem>) =
+        items.into_iter().partition(|i| i.path.starts_with(&trash_dir));
+    let run = |its: Vec<ScanItem>, to_trash: bool| -> Result<macuumcleaner_core::RemoveReport, String> {
+        if its.is_empty() {
+            return Ok(macuumcleaner_core::RemoveReport { removed: vec![], skipped: vec![], freed_bytes: 0 });
+        }
+        let opts = RemoveOptions { move_to_trash: to_trash };
+        if lenient { remover.remove_lenient(&its, &opts) } else { remover.remove(&its, &opts) }
+            .map_err(|e| e.to_string())
+    };
+    let mut rep = run(others, move_to_trash)?;
+    let rep2 = run(in_trash, false)?;
+    rep.removed.extend(rep2.removed);
+    rep.skipped.extend(rep2.skipped);
+    rep.freed_bytes += rep2.freed_bytes;
     let s = |v: Vec<PathBuf>| v.into_iter().map(|p| p.to_string_lossy().into_owned()).collect();
     Ok(to_json(&RemoveDto {
         removed: s(rep.removed),
@@ -1022,6 +1037,22 @@ mod tests {
         assert_eq!(v["removed"].as_array().unwrap().len(), 1, "{v}");
         assert!(!a.exists());
         assert!(root.join(".Trash/a.txt").exists());
+    }
+
+    #[test]
+    fn items_inside_trash_are_deleted_for_real() {
+        let td = tempfile::tempdir().unwrap();
+        let root = td.path();
+        std::fs::create_dir_all(root.join(".Trash")).unwrap();
+        let old = root.join(".Trash/old.txt");
+        std::fs::write(&old, "bye").unwrap();
+        let rc = c(root.to_str().unwrap());
+        let json = serde_json::json!([{ "path": old }]).to_string();
+        let v = take(unsafe { mc_remove(c(&json).as_ptr(), rc.as_ptr(), true) });
+        assert_eq!(v["removed"].as_array().unwrap().len(), 1, "{v}");
+        assert!(!old.exists());
+        // not re-trashed under a new name
+        assert_eq!(std::fs::read_dir(root.join(".Trash")).unwrap().count(), 0);
     }
 
     #[test]
