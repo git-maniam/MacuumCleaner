@@ -61,7 +61,7 @@ struct OverviewDto {
     category_breakdown: Vec<BreakdownDto>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct RemoveDto {
     removed: Vec<String>,
     skipped: Vec<String>,
@@ -358,6 +358,123 @@ pub unsafe extern "C" fn mc_remove_app(
             arg(leftovers_json, "leftovers_json")?,
             arg(root, "root")?,
             move_to_trash,
+            std::path::Path::new("/Applications"),
+        )
+    })
+}
+
+/// POSIX single-quote a string for `sh`.
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Escape for embedding in an AppleScript double-quoted string.
+fn as_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// First free name in `trash` for `name` ("Foo.app", "Foo 2.app", ...).
+fn unique_in(trash: &std::path::Path, name: &std::ffi::OsStr) -> PathBuf {
+    let base = PathBuf::from(name);
+    let stem = base.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = base.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut cand = trash.join(name);
+    let mut n = 2;
+    while cand.symlink_metadata().is_ok() {
+        cand = trash.join(format!("{stem} {n}{ext}"));
+        n += 1;
+    }
+    cand
+}
+
+/// Move a validated bundle to the Trash with administrator rights (native
+/// macOS password prompt via osascript), then hand ownership to the user so
+/// the Trash item can be restored or emptied normally.
+fn admin_move_to_trash(bundle: &std::path::Path, trash: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(trash).map_err(|e| format!("cannot prepare Trash: {e}"))?;
+    let name = bundle.file_name().ok_or("bad bundle path")?;
+    let dest = unique_in(trash, name);
+    let uid = unsafe { libc::getuid() };
+    let cmd = format!(
+        "/bin/mv {} {} && /usr/sbin/chown -R {} {}",
+        sh_quote(&bundle.to_string_lossy()),
+        sh_quote(&dest.to_string_lossy()),
+        uid,
+        sh_quote(&dest.to_string_lossy()),
+    );
+    let script = format!(
+        "do shell script \"{}\" with administrator privileges with prompt \"MacuumCleaner needs permission to move a protected app to the Trash.\"",
+        as_escape(&cmd)
+    );
+    let out = std::process::Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .output()
+        .map_err(|e| format!("cannot ask for administrator permission: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        if err.contains("-128") {
+            Err("administrator permission was cancelled".to_string())
+        } else {
+            Err(format!("administrator move failed: {}", err.trim()))
+        }
+    }
+}
+
+fn remove_app_admin_impl(
+    bundle_path: &str,
+    leftovers_json: &str,
+    root: &str,
+    system_apps: &std::path::Path,
+) -> Result<String, String> {
+    let parsed: Vec<InItem> =
+        serde_json::from_str(leftovers_json).map_err(|e| format!("invalid leftovers_json: {e}"))?;
+    let ctx = context(root);
+    let canon_root = std::fs::canonicalize(&ctx.root).map_err(|e| format!("invalid root: {e}"))?;
+    let bundle = validate_bundle(&canon_root, bundle_path, system_apps)?;
+    if ctx.is_skipped(&bundle) {
+        return Err("bundle is on the skip list".to_string());
+    }
+    let mut left = Vec::new();
+    for i in parsed {
+        let p = validate_path(&canon_root, &i.path)?;
+        if p.symlink_metadata().is_ok() {
+            left.push(p); // earlier attempt may already have removed some
+        }
+    }
+    admin_move_to_trash(&bundle, &canon_root.join(".Trash"))?;
+    let mut removed = vec![bundle.to_string_lossy().into_owned()];
+    let mut skipped: Vec<String> = Vec::new();
+    let mut freed = 0;
+    if !left.is_empty() {
+        let rep: RemoveDto = serde_json::from_str(&remove_validated(left, &ctx, &canon_root, true)?)
+            .map_err(|e| e.to_string())?;
+        removed.extend(rep.removed);
+        skipped.extend(rep.skipped);
+        freed = rep.freed_bytes;
+    }
+    Ok(to_json(&RemoveDto { removed, skipped, freed_bytes: freed }))
+}
+
+/// Like `mc_remove_app` but moves the app bundle with administrator rights
+/// (system password prompt). Only call after a normal removal failed with
+/// permission denied and the user confirmed.
+///
+/// # Safety
+/// Pointers must be null or valid NUL-terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn mc_remove_app_admin(
+    bundle_path: *const c_char,
+    leftovers_json: *const c_char,
+    root: *const c_char,
+) -> *mut c_char {
+    guard(|| {
+        remove_app_admin_impl(
+            arg(bundle_path, "bundle_path")?,
+            arg(leftovers_json, "leftovers_json")?,
+            arg(root, "root")?,
             std::path::Path::new("/Applications"),
         )
     })
@@ -684,6 +801,16 @@ pub unsafe extern "C" fn mc_disk_map(root: *const c_char, max_depth: u32) -> *mu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn quoting_is_injection_safe() {
+        assert_eq!(super::sh_quote("a'b; rm -rf /"), "'a'\\''b; rm -rf /'");
+        assert_eq!(super::as_escape("a\"b\\c"), "a\\\"b\\\\c");
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("Foo.app")).unwrap();
+        let u = super::unique_in(t.path(), std::ffi::OsStr::new("Foo.app"));
+        assert!(u.ends_with("Foo 2.app"));
+    }
+
     use super::*;
     use serde_json::Value;
     use std::ptr::null;

@@ -115,6 +115,17 @@ enum Core {
         }.value
     }
 
+    /// Admin retry for root-owned apps; shows the macOS password prompt.
+    static func removeAppAdmin(bundlePath: String, leftovers: [ScanItem]) async throws -> RemoveResult {
+        try await Task.detached(priority: .userInitiated) {
+            let json = try JSONEncoder().encode(leftovers)
+            guard let s = String(data: json, encoding: .utf8) else {
+                throw FFIError(message: "encoding failed")
+            }
+            return try decode(RemoveResult.self, try take(mc_remove_app_admin(bundlePath, s, root)))
+        }.value
+    }
+
     static func loginItems() async throws -> [LoginItem] {
         try await Task.detached(priority: .userInitiated) {
             try decode([LoginItem].self, try take(mc_login_items(root)))

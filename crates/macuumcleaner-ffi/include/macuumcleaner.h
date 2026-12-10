@@ -72,6 +72,9 @@ char *mc_disk_map(const char *root, uint32_t max_depth);
 /* Frees a string returned by this library. NULL is a no-op. */
 void mc_free_string(char *s);
 
+/* Like mc_remove_app, but moves the .app with administrator rights (system password prompt). */
+char *mc_remove_app_admin(const char *bundle_path, const char *leftovers_json, const char *root);
+
 #ifdef __cplusplus
 }
 #endif

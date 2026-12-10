@@ -101,6 +101,7 @@ struct AppLeftoversSheet: View {
     @State private var working = false
     @State private var error: String?
     @State private var confirming = false
+    @State private var needsAdmin = false
 
     private var chosenItems: [ScanItem] { items.filter { selected.contains($0.path) } }
     private var leftoverBytes: UInt64 { chosenItems.reduce(0) { $0 + $1.size } }
@@ -169,13 +170,34 @@ struct AppLeftoversSheet: View {
                         let r = try await Core.removeApp(bundlePath: app.bundle_path, leftovers: chosenItems)
                         onDone("Uninstalled \(app.name): moved \(r.removed.count) item(s) to Trash, freed \(formatBytes(r.freed_bytes))")
                         dismiss()
-                    } catch { self.error = error.localizedDescription }
+                    } catch {
+                        let m = error.localizedDescription
+                        if m.localizedCaseInsensitiveContains("permission denied") || m.contains("os error 13") {
+                            needsAdmin = true
+                        } else { self.error = m }
+                    }
                     working = false
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Everything is moved to the Trash and can be restored from there.")
+        }
+        .confirmationDialog("\(app.name) is protected by macOS", isPresented: $needsAdmin, titleVisibility: .visible) {
+            Button("Continue as administrator", role: .destructive) {
+                working = true
+                Task {
+                    do {
+                        let r = try await Core.removeAppAdmin(bundlePath: app.bundle_path, leftovers: chosenItems)
+                        onDone("Uninstalled \(app.name) as administrator: moved \(r.removed.count) item(s) to Trash")
+                        dismiss()
+                    } catch { self.error = error.localizedDescription }
+                    working = false
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This app is owned by the system, so macOS will ask for your password to move it to the Trash. Only this app is affected.")
         }
     }
 }
