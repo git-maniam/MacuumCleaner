@@ -247,7 +247,7 @@ pub unsafe extern "C" fn mc_remove(
         for i in parsed {
             paths.push(validate_path(&canon_root, &i.path)?);
         }
-        remove_validated(paths, &ctx, &canon_root, move_to_trash)
+        remove_validated(paths, &ctx, &canon_root, move_to_trash, false)
     })
 }
 
@@ -256,6 +256,7 @@ fn remove_validated(
     ctx: &ScanContext,
     canon_root: &std::path::Path,
     move_to_trash: bool,
+    lenient: bool,
 ) -> Result<String, String> {
     let items: Vec<ScanItem> = paths
         .into_iter()
@@ -277,8 +278,8 @@ fn remove_validated(
         }
     }
     let remover = FsRemover::new(skip, canon_root.join(".Trash"));
-    let rep = remover
-        .remove(&items, &RemoveOptions { move_to_trash })
+    let opts = RemoveOptions { move_to_trash };
+    let rep = if lenient { remover.remove_lenient(&items, &opts) } else { remover.remove(&items, &opts) }
         .map_err(|e| e.to_string())?;
     let s = |v: Vec<PathBuf>| v.into_iter().map(|p| p.to_string_lossy().into_owned()).collect();
     Ok(to_json(&RemoveDto {
@@ -336,11 +337,32 @@ fn remove_app_impl(
     let ctx = context(root);
     let canon_root = std::fs::canonicalize(&ctx.root).map_err(|e| format!("invalid root: {e}"))?;
     let bundle = validate_bundle(&canon_root, bundle_path, system_apps)?;
-    let mut paths = vec![bundle];
+    let mut left = Vec::new();
     for i in parsed {
-        paths.push(validate_path(&canon_root, &i.path)?);
+        left.push(validate_path(&canon_root, &i.path)?);
     }
-    remove_validated(paths, &ctx, &canon_root, move_to_trash)
+    // Bundle first and strict: a permission error here is what triggers the
+    // administrator retry. Leftovers macOS protects are skipped, not fatal.
+    let first: RemoveDto = serde_json::from_str(&remove_validated(vec![bundle], &ctx, &canon_root, move_to_trash, false)?)
+        .map_err(|e| e.to_string())?;
+    merge_leftovers(first, left, &ctx, &canon_root, move_to_trash)
+}
+
+fn merge_leftovers(
+    mut acc: RemoveDto,
+    left: Vec<PathBuf>,
+    ctx: &ScanContext,
+    canon_root: &std::path::Path,
+    move_to_trash: bool,
+) -> Result<String, String> {
+    if !left.is_empty() {
+        let rep: RemoveDto = serde_json::from_str(&remove_validated(left, ctx, canon_root, move_to_trash, true)?)
+            .map_err(|e| e.to_string())?;
+        acc.removed.extend(rep.removed);
+        acc.skipped.extend(rep.skipped);
+        acc.freed_bytes += rep.freed_bytes;
+    }
+    Ok(to_json(&acc))
 }
 
 /// # Safety
@@ -445,17 +467,12 @@ fn remove_app_admin_impl(
         }
     }
     admin_move_to_trash(&bundle, &canon_root.join(".Trash"))?;
-    let mut removed = vec![bundle.to_string_lossy().into_owned()];
-    let mut skipped: Vec<String> = Vec::new();
-    let mut freed = 0;
-    if !left.is_empty() {
-        let rep: RemoveDto = serde_json::from_str(&remove_validated(left, &ctx, &canon_root, true)?)
-            .map_err(|e| e.to_string())?;
-        removed.extend(rep.removed);
-        skipped.extend(rep.skipped);
-        freed = rep.freed_bytes;
-    }
-    Ok(to_json(&RemoveDto { removed, skipped, freed_bytes: freed }))
+    let first = RemoveDto {
+        removed: vec![bundle.to_string_lossy().into_owned()],
+        skipped: Vec::new(),
+        freed_bytes: 0,
+    };
+    merge_leftovers(first, left, &ctx, &canon_root, true)
 }
 
 /// Like `mc_remove_app` but moves the app bundle with administrator rights

@@ -91,6 +91,11 @@ struct UninstallerView: View {
     }
 }
 
+func skippedNote(_ r: RemoveResult) -> String {
+    r.skipped.isEmpty ? "" :
+        "; \(r.skipped.count) leftover item(s) are protected by macOS and were left in place (grant Full Disk Access to remove them)"
+}
+
 struct AppLeftoversSheet: View {
     let app: AppInfo
     let onDone: (String) -> Void
@@ -168,7 +173,7 @@ struct AppLeftoversSheet: View {
                 Task {
                     do {
                         let r = try await Core.removeApp(bundlePath: app.bundle_path, leftovers: chosenItems)
-                        onDone("Uninstalled \(app.name): moved \(r.removed.count) item(s) to Trash, freed \(formatBytes(r.freed_bytes))")
+                        onDone("Uninstalled \(app.name): moved \(r.removed.count) item(s) to Trash, freed \(formatBytes(r.freed_bytes))" + skippedNote(r))
                         dismiss()
                     } catch {
                         let m = error.localizedDescription
@@ -189,7 +194,7 @@ struct AppLeftoversSheet: View {
                 Task {
                     do {
                         let r = try await Core.removeAppAdmin(bundlePath: app.bundle_path, leftovers: chosenItems)
-                        onDone("Uninstalled \(app.name) as administrator: moved \(r.removed.count) item(s) to Trash")
+                        onDone("Uninstalled \(app.name) as administrator: moved \(r.removed.count) item(s) to Trash" + skippedNote(r))
                         dismiss()
                     } catch { self.error = error.localizedDescription }
                     working = false

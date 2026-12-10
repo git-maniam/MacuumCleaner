@@ -67,10 +67,13 @@ impl FsRemover {
     fn move_to_trash(&self, src: &Path) -> Result<(), RemoveError> {
         fs::create_dir_all(&self.trash_dir).map_err(|e| io_err(&self.trash_dir, e))?;
         let dest = self.unique_dest(src);
-        if fs::rename(src, &dest).is_ok() {
-            return Ok(());
+        match fs::rename(src, &dest) {
+            Ok(()) => return Ok(()),
+            // Copy+delete only for cross-device moves; anything else (e.g.
+            // permission denied) must not leave a partial copy behind.
+            Err(e) if e.raw_os_error() != Some(libc::EXDEV) => return Err(io_err(src, e)),
+            Err(_) => {}
         }
-        // Likely a cross-device move: copy then delete the original.
         if let Err(e) = copy_recursive(src, &dest) {
             let _ = delete_path(&dest);
             return Err(io_err(src, e));
@@ -112,6 +115,28 @@ impl Remover for FsRemover {
         items: &[ScanItem],
         opts: &RemoveOptions,
     ) -> Result<RemoveReport, RemoveError> {
+        self.remove_impl(items, opts, false)
+    }
+}
+
+impl FsRemover {
+    /// Like `remove`, but items macOS refuses to touch (permission denied /
+    /// operation not permitted, e.g. protected app containers) are reported
+    /// in `skipped` instead of aborting the whole batch. Other errors still abort.
+    pub fn remove_lenient(
+        &self,
+        items: &[ScanItem],
+        opts: &RemoveOptions,
+    ) -> Result<RemoveReport, RemoveError> {
+        self.remove_impl(items, opts, true)
+    }
+
+    fn remove_impl(
+        &self,
+        items: &[ScanItem],
+        opts: &RemoveOptions,
+        lenient: bool,
+    ) -> Result<RemoveReport, RemoveError> {
         // Validate everything up front so a refusal leaves the disk untouched.
         for item in items {
             if self.skip_list.contains(&item.path) {
@@ -133,10 +158,20 @@ impl Remover for FsRemover {
             };
             // dir_size follows a root symlink, so count links as zero.
             let size = if meta.file_type().is_symlink() { 0 } else { dir_size(path) };
-            if opts.move_to_trash {
-                self.move_to_trash(path)?;
+            let res = if opts.move_to_trash {
+                self.move_to_trash(path)
             } else {
-                delete_path(path).map_err(|e| io_err(path, e))?;
+                delete_path(path).map_err(|e| io_err(path, e))
+            };
+            match res {
+                Ok(()) => {}
+                Err(RemoveError::Io { ref source, .. })
+                    if lenient && source.kind() == std::io::ErrorKind::PermissionDenied =>
+                {
+                    report.skipped.push(path.clone());
+                    continue;
+                }
+                Err(e) => return Err(e),
             }
             report.removed.push(path.clone());
             report.freed_bytes += size;
@@ -295,5 +330,32 @@ mod tests {
         copy_recursive(&d, &dest).unwrap();
         assert_eq!(fs::read_to_string(dest.join("n/f")).unwrap(), "hi");
         assert_eq!(fs::read_link(dest.join("l")).unwrap(), PathBuf::from("n/f"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn lenient_skips_permission_denied_but_strict_errors() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_td, root, trash) = setup();
+        let locked = root.join("locked");
+        fs::create_dir_all(&locked).unwrap();
+        let protected = locked.join("p");
+        fs::write(&protected, b"x").unwrap();
+        let free = root.join("free");
+        fs::write(&free, b"y").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        let r = FsRemover::new(SkipList::default(), trash);
+        let items = [item(&protected), item(&free)];
+        if fs::remove_file(root.join("locked/__probe")).is_err() && fs::write(locked.join("__probe"), b"").is_ok() {
+            // running as root: permissions not enforced, nothing to test
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
+        assert!(r.remove(&items[..1], &trash_opts()).is_err());
+        let rep = r.remove_lenient(&items, &trash_opts()).unwrap();
+        assert_eq!(rep.skipped, vec![protected.clone()]);
+        assert_eq!(rep.removed, vec![free.clone()]);
+        assert!(protected.exists());
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     }
 }
