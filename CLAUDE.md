@@ -73,6 +73,8 @@ Keyword search + sort (size/path) implemented on all list tabs (`SearchSortBar`,
 
 Coming-soon tabs now built (compiled + launch only; NOT yet clicked through): Hidden Files, Browser Extensions (list-only, no removal), Speedup (login items + memory; FFI `mc_login_items`/`mc_memory_stats`), Disk Map (treemap; FFI `mc_disk_map`, 50 children/node cap + "Other"). Duplicates now start unticked with "Select all extras".
 
+**Branching:** work directly on `main` (user decision, 2026-12-10); push only when asked.
+
 **UI:** Bento is the standard UI on `main`. The old Base UI (tag `base-ui`, branch `feature/core-modules`) was removed; it remains in git history.
 
 **Session end (2026-12-10):** all module tabs built and user-tested (Uninstaller incl. admin + batch, Trash button, Hidden Files, FDA card). Bento UI approved and merged to `main`. SPEC §4.5/§4.6 document removal/Trash/admin rules and the UI.
