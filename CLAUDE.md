@@ -71,6 +71,8 @@ Keyword search + sort (size/path) implemented on all list tabs (`SearchSortBar`,
 
 **Release policy:** do NOT notarize or release until every feature is complete (user decision). Notarize once, at the very end.
 
+Coming-soon tabs now built (compiled + launch only; NOT yet clicked through): Hidden Files, Browser Extensions (list-only, no removal), Speedup (login items + memory; FFI `mc_login_items`/`mc_memory_stats`), Disk Map (treemap; FFI `mc_disk_map`, 50 children/node cap + "Other"). Duplicates now start unticked with "Select all extras".
+
 ### Next
 1. Click through new screens in the GUI (banner, uninstall flow, cancel, grouping); confirm sparse-size fix in Biggest Files.
 2. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.

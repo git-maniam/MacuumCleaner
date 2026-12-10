@@ -280,6 +280,7 @@ name = "macuumcleaner-ffi"
 version = "0.1.0"
 dependencies = [
  "macuumcleaner-core",
+ "plist",
  "serde",
  "serde_json",
  "tempfile",

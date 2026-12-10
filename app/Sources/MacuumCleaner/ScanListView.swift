@@ -307,16 +307,17 @@ struct CleanupView: View {
 struct ListScanView: View {
     let section: Section
     let removable: Bool
+    var subtitle: String? = nil
     @ObservedObject var model: ScanModel
 
-    init(section: Section, model: ScanModel, removable: Bool) {
+    init(section: Section, model: ScanModel, removable: Bool, subtitle: String? = nil) {
         self.section = section; self.removable = removable
-        self.model = model
+        self.model = model; self.subtitle = subtitle
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HeaderBanner(section: section)
+            HeaderBanner(section: section, subtitle: subtitle)
             ScanResultList(model: model, removable: removable, section: section)
         }.padding(24)
     }

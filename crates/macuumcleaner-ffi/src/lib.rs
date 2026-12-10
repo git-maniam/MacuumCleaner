@@ -556,6 +556,132 @@ pub unsafe extern "C" fn mc_free_string(s: *mut c_char) {
     }
 }
 
+fn root_or_home(root: *const c_char) -> Result<String, String> {
+    if !root.is_null() {
+        let r = unsafe { arg(root, "root")? };
+        if !r.is_empty() {
+            return Ok(r.to_string());
+        }
+    }
+    std::env::var("HOME").map_err(|_| "HOME is not set".to_string())
+}
+
+#[derive(Serialize)]
+struct LoginItemDto {
+    label: String,
+    program: Option<String>,
+    run_at_load: bool,
+    source_dir: String,
+    plist_path: String,
+}
+
+#[derive(Serialize)]
+struct MemoryDto {
+    page_size: u64,
+    free_bytes: u64,
+    active_bytes: u64,
+    inactive_bytes: u64,
+    wired_bytes: u64,
+    compressed_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct DiskNodeDto {
+    path: String,
+    name: String,
+    size: u64,
+    is_dir: bool,
+    /// True for the synthetic aggregate node of pruned small children.
+    is_other: bool,
+    children: Vec<DiskNodeDto>,
+}
+
+const MAX_MAP_DEPTH: u32 = 6;
+const MAX_MAP_CHILDREN: usize = 50;
+
+fn disk_node_dto(n: macuumcleaner_core::disk_map::DiskMapNode) -> DiskNodeDto {
+    let name = n
+        .path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| n.path.to_string_lossy().into_owned());
+    let path = n.path.to_string_lossy().into_owned();
+    let mut kids = n.children; // already sorted by size desc
+    let rest = if kids.len() > MAX_MAP_CHILDREN {
+        kids.split_off(MAX_MAP_CHILDREN)
+    } else {
+        Vec::new()
+    };
+    let mut children: Vec<DiskNodeDto> = kids.into_iter().map(disk_node_dto).collect();
+    if !rest.is_empty() {
+        let size: u64 = rest.iter().map(|c| c.size_bytes).sum();
+        children.push(DiskNodeDto {
+            path: format!("{path}/\u{2026}other"),
+            name: format!("Other ({} items)", rest.len()),
+            size,
+            is_dir: false,
+            is_other: true,
+            children: Vec::new(),
+        });
+    }
+    DiskNodeDto { path, name, size: n.size_bytes, is_dir: n.is_dir, is_other: false, children }
+}
+
+fn login_items_impl(root: &str) -> Result<String, String> {
+    let items = macuumcleaner_core::speedup::list_login_items(&context(root))
+        .map_err(|e| e.to_string())?;
+    let dtos: Vec<LoginItemDto> = items
+        .into_iter()
+        .map(|i| LoginItemDto {
+            label: i.label,
+            program: i.program.map(|p| p.to_string_lossy().into_owned()),
+            run_at_load: i.run_at_load,
+            source_dir: i.source_dir.to_string_lossy().into_owned(),
+            plist_path: i.plist_path.to_string_lossy().into_owned(),
+        })
+        .collect();
+    Ok(to_json(&dtos))
+}
+
+fn disk_map_impl(root: &str, max_depth: u32) -> Result<String, String> {
+    let depth = max_depth.min(MAX_MAP_DEPTH) as usize;
+    let node = macuumcleaner_core::disk_map::build_disk_map(&context(root), Some(depth))
+        .map_err(|e| e.to_string())?;
+    Ok(to_json(&disk_node_dto(node)))
+}
+
+/// Login items / launch agents as a JSON array. NULL or empty root = $HOME.
+/// # Safety
+/// `root` must be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn mc_login_items(root: *const c_char) -> *mut c_char {
+    guard(|| login_items_impl(&root_or_home(root)?))
+}
+
+/// Memory statistics from vm_stat.
+#[no_mangle]
+pub extern "C" fn mc_memory_stats() -> *mut c_char {
+    guard(|| {
+        let m = macuumcleaner_core::speedup::get_memory_stats().map_err(|e| e.to_string())?;
+        Ok(to_json(&MemoryDto {
+            page_size: m.page_size,
+            free_bytes: m.free_bytes,
+            active_bytes: m.active_bytes,
+            inactive_bytes: m.inactive_bytes,
+            wired_bytes: m.wired_bytes,
+            compressed_bytes: m.compressed_bytes,
+        }))
+    })
+}
+
+/// Size tree of `root` (NULL/empty = $HOME); depth capped at 6.
+/// # Safety
+/// `root` must be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn mc_disk_map(root: *const c_char, max_depth: u32) -> *mut c_char {
+    guard(|| disk_map_impl(&root_or_home(root)?, max_depth))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +696,59 @@ mod tests {
         let v = serde_json::from_str(unsafe { CStr::from_ptr(p) }.to_str().unwrap()).unwrap();
         unsafe { mc_free_string(p) };
         v
+    }
+
+    #[test]
+    fn login_items_memory_diskmap() {
+        let td = tempfile::tempdir().unwrap();
+        let root = td.path();
+        let la = root.join("Library/LaunchAgents");
+        std::fs::create_dir_all(&la).unwrap();
+        let mut d = plist::Dictionary::new();
+        d.insert("Label".into(), plist::Value::String("com.x.agent".into()));
+        d.insert("Program".into(), plist::Value::String("/bin/true".into()));
+        plist::Value::Dictionary(d).to_file_xml(la.join("com.x.agent.plist")).unwrap();
+        let v = take(unsafe { mc_login_items(c(root.to_str().unwrap()).as_ptr()) });
+        let a = v.as_array().unwrap_or_else(|| panic!("{v}"));
+        let it = a.iter().find(|i| i["label"] == "com.x.agent").expect("agent listed");
+        assert_eq!(it["program"], "/bin/true");
+        assert!(it["plist_path"].is_string() && it["run_at_load"].is_boolean());
+
+        let m = take(mc_memory_stats());
+        assert!(m.get("page_size").is_some() || m.get("error").is_some());
+
+        for i in 0..60 {
+            std::fs::write(root.join(format!("f{i}")), vec![0u8; 10 + i]).unwrap();
+        }
+        let deep = root.join("a/b/c/d/e/f/g/h");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("x"), vec![0u8; 5000]).unwrap();
+        let t = take(unsafe { mc_disk_map(c(root.to_str().unwrap()).as_ptr(), 99) });
+        assert!(t["size"].as_u64().unwrap() > 5000);
+        let kids = t["children"].as_array().unwrap();
+        assert!(kids.len() <= 51);
+        assert!(kids.iter().any(|k| k["is_other"] == true));
+        fn depth(v: &Value) -> usize {
+            1 + v["children"].as_array().unwrap().iter().map(depth).max().unwrap_or(0)
+        }
+        assert!(depth(&t) <= 7);
+    }
+
+    #[test]
+    fn disk_map_honors_skip_list() {
+        let td = tempfile::tempdir().unwrap();
+        let root = td.path();
+        std::fs::create_dir_all(root.join("keep")).unwrap();
+        std::fs::create_dir_all(root.join("secret")).unwrap();
+        std::fs::write(root.join("keep/a"), vec![0u8; 100]).unwrap();
+        std::fs::write(root.join("secret/b"), vec![0u8; 9000]).unwrap();
+        let mut sl = SkipList::default();
+        sl.add(root.join("secret")).unwrap();
+        sl.save(&SkipList::default_path(root)).unwrap();
+        let t = take(unsafe { mc_disk_map(c(root.to_str().unwrap()).as_ptr(), 3) });
+        let s = t.to_string();
+        assert!(!s.contains("b\"") || t["size"].as_u64().unwrap() < 9000, "{s}");
+        assert!(t["size"].as_u64().unwrap() < 9000);
     }
 
     #[test]

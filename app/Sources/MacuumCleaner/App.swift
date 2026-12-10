@@ -41,12 +41,15 @@ struct ContentView: View {
     @StateObject private var uninstaller = UninstallerModel()
     @StateObject private var fda = FDAModel()
     @StateObject private var biggestModel = ScanModel(scannerIDs: ["file_manager.biggest_files"])
+    @StateObject private var hiddenModel = ScanModel(scannerIDs: ["hidden_files"], preselectSafe: false)
+    @StateObject private var extensionsModel = ScanModel(scannerIDs: ["browser_extensions"], preselectSafe: false)
+    @StateObject private var speedupModel = SpeedupModel()
+    @StateObject private var diskMapModel = DiskMapModel()
     @StateObject private var duplicatesModel = ScanModel(scannerIDs: ["duplicates"], preselectSafe: false)
 
     private let groups: [(String, [Section])] = [
         ("Dashboard", [.overview]),
-        ("Maintain", [.cleanup, .uninstaller, .duplicates, .biggest]),
-        ("Coming soon", [.speedup, .extensions, .diskMap, .hidden]),
+        ("Maintain", [.cleanup, .uninstaller, .duplicates, .biggest, .hidden, .extensions, .speedup, .diskMap]),
     ]
 
     var body: some View {
@@ -85,21 +88,15 @@ struct ContentView: View {
         case .uninstaller: UninstallerView(model: uninstaller)
         case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: true)
         case .duplicates: ListScanView(section: .duplicates, model: duplicatesModel, removable: true)
-        case let s: ComingSoonView(section: s)
+        case .hidden:
+            ListScanView(section: .hidden, model: hiddenModel, removable: true,
+                         subtitle: "Dotfiles and dot-folders that don't belong to an installed app. Nothing is pre-selected; review carefully.")
+        case .extensions:
+            ListScanView(section: .extensions, model: extensionsModel, removable: false,
+                         subtitle: "Installed browser extensions (read-only). To remove one, use the browser's own extension settings.")
+        case .speedup: SpeedupView(model: speedupModel)
+        case .diskMap: DiskMapView(model: diskMapModel)
         }
-    }
-}
-
-struct ComingSoonView: View {
-    let section: Section
-    var body: some View {
-        VStack(spacing: 18) {
-            IconTile(symbol: section.icon, fill: section.gradient, size: 88)
-            Text(section.rawValue).font(.system(size: 28, weight: .bold, design: .rounded))
-            Text(section.tagline).foregroundStyle(.secondary)
-            Pill(text: "Coming soon", color: section.color)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

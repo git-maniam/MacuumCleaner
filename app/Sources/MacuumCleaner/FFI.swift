@@ -115,6 +115,25 @@ enum Core {
         }.value
     }
 
+    static func loginItems() async throws -> [LoginItem] {
+        try await Task.detached(priority: .userInitiated) {
+            try decode([LoginItem].self, try take(mc_login_items(root)))
+        }.value
+    }
+
+    static func memoryStats() async throws -> MemoryStats {
+        try await Task.detached(priority: .userInitiated) {
+            try decode(MemoryStats.self, try take(mc_memory_stats()))
+        }.value
+    }
+
+    /// Synchronous in core and not cancellable; runs off the main thread. Read-only.
+    static func diskMap(root path: String, maxDepth: UInt32) async throws -> DiskNode {
+        try await Task.detached(priority: .userInitiated) {
+            try decode(DiskNode.self, try take(mc_disk_map(path, maxDepth)))
+        }.value
+    }
+
     static func scanStart(_ id: String) throws -> UInt64 {
         try decode(HandleEnvelope.self, try take(mc_scan_start(id, root))).handle
     }
@@ -141,3 +160,29 @@ struct AppInfo: Codable, Identifiable, Hashable {
 struct AppList: Codable { let apps: [AppInfo] }
 struct HandleEnvelope: Codable { let handle: UInt64 }
 struct ScanStatus: Codable { let state: String; let scanned: UInt64; let error: String? }
+
+struct LoginItem: Codable, Identifiable, Hashable {
+    let label: String
+    let program: String?
+    let run_at_load: Bool
+    let source_dir: String
+    let plist_path: String
+    var id: String { plist_path }
+}
+struct MemoryStats: Codable {
+    let page_size: UInt64
+    let free_bytes: UInt64
+    let active_bytes: UInt64
+    let inactive_bytes: UInt64
+    let wired_bytes: UInt64
+    let compressed_bytes: UInt64
+}
+struct DiskNode: Codable, Identifiable, Hashable {
+    let path: String
+    let name: String
+    let size: UInt64
+    let is_dir: Bool
+    let is_other: Bool
+    let children: [DiskNode]
+    var id: String { path }
+}

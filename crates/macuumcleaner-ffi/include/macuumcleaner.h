@@ -56,6 +56,19 @@ char *mc_scan_cancel(uint64_t handle);
 char *mc_remove_app(const char *bundle_path, const char *leftovers_json,
                     const char *root, bool move_to_trash);
 
+/* Launch agents/daemons: JSON array of
+ *   {"label","program"(string|null),"run_at_load","source_dir","plist_path"}.
+ * root NULL or "" = $HOME. */
+char *mc_login_items(const char *root);
+
+/* {"page_size","free_bytes","active_bytes","inactive_bytes","wired_bytes","compressed_bytes"} */
+char *mc_memory_stats(void);
+
+/* Size tree (max_depth capped at 6; top 50 children per node, rest folded into
+ * an "Other" node): {"path","name","size","is_dir","is_other","children":[...]}.
+ * root NULL or "" = $HOME. Synchronous. */
+char *mc_disk_map(const char *root, uint32_t max_depth);
+
 /* Frees a string returned by this library. NULL is a no-op. */
 void mc_free_string(char *s);
 
