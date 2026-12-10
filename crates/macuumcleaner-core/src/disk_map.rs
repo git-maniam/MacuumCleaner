@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn missing_root_errors() {
-        let ctx = ScanContext::new("/nonexistent/maccum-test");
+        let ctx = ScanContext::new("/nonexistent/macuum-test");
         assert!(build_disk_map(&ctx, None).is_err());
     }
 }

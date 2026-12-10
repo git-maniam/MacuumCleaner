@@ -1,13 +1,13 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/maccumcleaner-core",
-    "crates/maccumcleaner-cli",
-    "crates/maccumcleaner-ffi",
+    "crates/macuumcleaner-core",
+    "crates/macuumcleaner-cli",
+    "crates/macuumcleaner-ffi",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-authors = ["MaccumCleaner"]
+authors = ["MacuumCleaner"]
 license = "UNLICENSED" # pick a real license before any release

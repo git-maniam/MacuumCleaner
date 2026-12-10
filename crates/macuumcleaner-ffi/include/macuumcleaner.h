@@ -1,5 +1,5 @@
-#ifndef MACCUMCLEANER_H
-#define MACCUMCLEANER_H
+#ifndef MACUUMCLEANER_H
+#define MACUUMCLEANER_H
 
 #include <stdbool.h>
 
@@ -24,7 +24,7 @@ char *mc_scan(const char *scanner_id, const char *root);
 char *mc_overview(const char *root);
 
 /* items_json: array of objects with at least "path" (the "items" of mc_scan).
- * The skip list at <root>/Library/Application Support/MaccumCleaner/skip_list.txt
+ * The skip list at <root>/Library/Application Support/MacuumCleaner/skip_list.txt
  * is re-checked; any skip-listed item refuses the whole call.
  * -> {"removed":[...],"skipped":[...],"freed_bytes":N} */
 char *mc_remove(const char *items_json, const char *root, bool move_to_trash);

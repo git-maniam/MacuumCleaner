@@ -1,4 +1,4 @@
-//! C ABI over `maccumcleaner-core`. Every entry point returns a JSON string
+//! C ABI over `macuumcleaner-core`. Every entry point returns a JSON string
 //! (free with `mc_free_string`) and never unwinds across the boundary.
 
 use std::ffi::{CStr, CString};
@@ -7,16 +7,16 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
-use maccumcleaner_core::browser_extensions::BrowserExtensionsScanner;
-use maccumcleaner_core::cleanup::{
+use macuumcleaner_core::browser_extensions::BrowserExtensionsScanner;
+use macuumcleaner_core::cleanup::{
     CachesScanner, LogsScanner, TrashScanner, UnusedLanguagesScanner, UpdaterLeftoversScanner,
 };
-use maccumcleaner_core::duplicates::DuplicatesScanner;
-use maccumcleaner_core::file_manager::BiggestFilesScanner;
-use maccumcleaner_core::hidden_files::HiddenOrphansScanner;
-use maccumcleaner_core::remover::FsRemover;
-use maccumcleaner_core::skip_list::SkipList;
-use maccumcleaner_core::{
+use macuumcleaner_core::duplicates::DuplicatesScanner;
+use macuumcleaner_core::file_manager::BiggestFilesScanner;
+use macuumcleaner_core::hidden_files::HiddenOrphansScanner;
+use macuumcleaner_core::remover::FsRemover;
+use macuumcleaner_core::skip_list::SkipList;
+use macuumcleaner_core::{
     ItemKind, RemoveOptions, Remover, ScanContext, ScanItem, ScanReport, Scanner,
 };
 use serde::{Deserialize, Serialize};
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn mc_scan(scanner_id: *const c_char, root: *const c_char)
 pub unsafe extern "C" fn mc_overview(root: *const c_char) -> *mut c_char {
     guard(|| {
         let root = arg(root, "root")?;
-        let o = maccumcleaner_core::overview::get_overview(&context(root))
+        let o = macuumcleaner_core::overview::get_overview(&context(root))
             .map_err(|e| e.to_string())?;
         Ok(to_json(&OverviewDto {
             total_bytes: o.total_bytes,

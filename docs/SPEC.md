@@ -1,4 +1,4 @@
-# MaccumCleaner — Functional Specification (v0.1 draft)
+# MacuumCleaner — Functional Specification (v0.1 draft)
 
 ## 1. Purpose and scope
 
@@ -10,7 +10,7 @@ source code. No code, assets, text strings, icons, or branding from that product
 are reused anywhere here. Everything below — module names, data structures, UX
 copy, architecture — is original and meant to be rewritten further as you build.
 
-**Product name:** MaccumCleaner (crate/package prefix `maccumcleaner`). Avoid
+**Product name:** MacuumCleaner (crate/package prefix `macuumcleaner`). Avoid
 names confusingly similar to existing products in this space.
 
 ### Non-goals
@@ -23,13 +23,13 @@ names confusingly similar to existing products in this space.
 ## 2. Target platform
 
 - macOS 13+ (Ventura and later), Apple Silicon + Intel (universal binary).
-- Core logic in Rust (`maccumcleaner-core`), reusable from any shell.
-- UI shell: **decided — native SwiftUI** calling into `maccumcleaner-core` via a
+- Core logic in Rust (`macuumcleaner-core`), reusable from any shell.
+- UI shell: **decided — native SwiftUI** calling into `macuumcleaner-core` via a
   C ABI / `uniffi` binding. Gives a modern native look/feel and easy access to
   AppKit-only APIs (Full Disk Access prompts, Login Items API, NSWorkspace, etc.).
   Rust remains the preferred stack for all logic; the Swift layer is UI only.
   (Tauri was considered and not chosen.)
-- The CLI crate (`maccumcleaner-cli`) lets you build and test the core engine
+- The CLI crate (`macuumcleaner-cli`) lets you build and test the core engine
   independently of the UI.
 
 ## 3. High-level feature map
@@ -56,15 +56,15 @@ copied from any other product):
 ## 4. Cross-cutting architecture
 
 ```
-maccumcleaner/
+macuumcleaner/
 ├── crates/
-│   ├── maccumcleaner-core/     # all scanning/cleaning logic, no UI dependency
-│   └── maccumcleaner-cli/      # thin CLI over maccumcleaner-core, for dev/testing
+│   ├── macuumcleaner-core/     # all scanning/cleaning logic, no UI dependency
+│   └── macuumcleaner-cli/      # thin CLI over macuumcleaner-core, for dev/testing
 └── docs/
     └── SPEC.md            # this file
 ```
 
-### 4.1 Core data model (`maccumcleaner-core::model`)
+### 4.1 Core data model (`macuumcleaner-core::model`)
 
 ```rust
 /// A single file-system entity a scan has flagged.
@@ -203,8 +203,9 @@ pub trait Remover {
 
 ## 7. Open questions to resolve before v0.1 code freeze
 - [x] UI shell: native SwiftUI over Rust core (decided).
-- [x] Bundle id (working): `io.github.git-maniam.maccumcleaner` (no owned domain; derived from GitHub user). Revisit only if the product name changes, and always before first signed release.
-- [ ] Product name, icon, pricing/licensing model.
+- [x] Bundle id (working): `io.github.git-maniam.macuumcleaner` (no owned domain; derived from GitHub user). Matches the final product name; must not change after the first signed release; always finalize before first signed release.
+- [x] Product name: **MacuumCleaner** (decided). Trademark/App Store name clash check still to do before release.
+- [ ] Icon, pricing/licensing model.
 - [ ] Which categories ship in v0.1 vs. later (suggest: overview, cleanup,
       uninstaller, biggest_files, duplicates first; speedup/browser_extensions/
       disk_map/hidden_files later).

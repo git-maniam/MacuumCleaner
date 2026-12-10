@@ -1,4 +1,4 @@
-//! maccumcleaner-core: the scanning/cleaning engine behind MaccumCleaner.
+//! macuumcleaner-core: the scanning/cleaning engine behind MacuumCleaner.
 //!
 //! This crate holds no UI code and no vendor-specific logic copied from any
 //! other application. See `docs/SPEC.md` at the repo root for the design this

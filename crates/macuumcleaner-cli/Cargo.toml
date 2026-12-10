@@ -1,13 +1,13 @@
 [package]
-name = "maccumcleaner-cli"
+name = "macuumcleaner-cli"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Dev/testing CLI over maccumcleaner-core, ahead of a real UI shell."
+description = "Dev/testing CLI over macuumcleaner-core, ahead of a real UI shell."
 
 [dependencies]
-maccumcleaner-core = { path = "../maccumcleaner-core" }
+macuumcleaner-core = { path = "../macuumcleaner-core" }
 clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]

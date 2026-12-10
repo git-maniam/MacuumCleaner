@@ -23,7 +23,7 @@ pub struct PermissionInfo {
 pub const FULL_DISK_ACCESS_EXPLANATION: &str =
     "Some of the folders that hold the most clutter, such as Mail and Safari \
      data, are locked by macOS unless an app has Full Disk Access. Without it \
-     MaccumCleaner still works, but it can only look inside your home folder \
+     MacuumCleaner still works, but it can only look inside your home folder \
      and may miss some reclaimable space. It lists file names and sizes to \
      find junk and duplicates, and nothing is removed until you review it and \
      confirm.";
@@ -31,7 +31,7 @@ pub const FULL_DISK_ACCESS_EXPLANATION: &str =
 /// Shown when access was not granted, with how to change it.
 pub const FULL_DISK_ACCESS_DENIED_HINT: &str =
     "Full Disk Access is off. To enable it, open System Settings > Privacy & \
-     Security > Full Disk Access, switch on MaccumCleaner, then restart the \
+     Security > Full Disk Access, switch on MacuumCleaner, then restart the \
      app. You can skip this and keep using the limited scan.";
 
 /// Default TCC-protected probe: readable only with Full Disk Access.

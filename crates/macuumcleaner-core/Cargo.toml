@@ -1,10 +1,10 @@
 [package]
-name = "maccumcleaner-core"
+name = "macuumcleaner-core"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Scanning/cleaning engine for MaccumCleaner. UI-agnostic."
+description = "Scanning/cleaning engine for MacuumCleaner. UI-agnostic."
 
 [dependencies]
 thiserror = "1"

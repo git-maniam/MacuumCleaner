@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn missing_root_is_empty() {
         let rep = HiddenOrphansScanner
-            .scan(&ScanContext::new("/nonexistent/maccum"))
+            .scan(&ScanContext::new("/nonexistent/macuum"))
             .unwrap();
         assert!(rep.category.items.is_empty());
     }

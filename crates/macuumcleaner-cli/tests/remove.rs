@@ -8,7 +8,7 @@ fn write(p: &Path, bytes: &[u8]) {
 }
 
 fn cli(root: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_maccumcleaner-cli"))
+    Command::new(env!("CARGO_BIN_EXE_macuumcleaner-cli"))
         .arg("--root")
         .arg(root)
         .args(args)
@@ -26,7 +26,7 @@ fn cleanup_remove_moves_to_trash_and_honors_skip_list() {
     write(&root.join("Library/Logs/a.log"), &[3u8; 2048]);
     let keep = root.join("Library/Caches/com.keep");
     write(
-        &root.join("Library/Application Support/MaccumCleaner/skip_list.txt"),
+        &root.join("Library/Application Support/MacuumCleaner/skip_list.txt"),
         keep.to_string_lossy().as_bytes(),
     );
 
@@ -50,7 +50,7 @@ fn duplicates_remove_keeps_original_and_skip_listed() {
     write(&root.join("Documents/b.bin"), &data);
     write(&root.join("Documents/c.bin"), &data);
     write(
-        &root.join("Library/Application Support/MaccumCleaner/skip_list.txt"),
+        &root.join("Library/Application Support/MacuumCleaner/skip_list.txt"),
         root.join("Documents/c.bin").to_string_lossy().as_bytes(),
     );
 

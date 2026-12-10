@@ -2,7 +2,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use maccumcleaner_core::{
+use macuumcleaner_core::{
     browser_extensions::{BrowserExtensionsScanner, ChromiumSource, ExtensionSource},
     cleanup::{CachesScanner, LogsScanner, TrashScanner, UnusedLanguagesScanner, UpdaterLeftoversScanner},
     disk_map::{build_disk_map, DiskMapNode},
@@ -16,7 +16,7 @@ use maccumcleaner_core::{
 
 /// Dev CLI. Scan-only unless `--remove` is passed to cleanup/duplicates.
 #[derive(Parser)]
-#[command(name = "maccumcleaner-cli", about = "Dev CLI for maccumcleaner-core (scan-only unless --remove)")]
+#[command(name = "macuumcleaner-cli", about = "Dev CLI for macuumcleaner-core (scan-only unless --remove)")]
 struct Cli {
     /// Root to scan instead of $HOME (e.g. a fake tree).
     #[arg(long, global = true)]
@@ -187,7 +187,7 @@ fn main() {
     let ctx = load_ctx(None);
 
     match cli.command {
-        Command::Overview => match maccumcleaner_core::overview::get_overview(&ctx) {
+        Command::Overview => match macuumcleaner_core::overview::get_overview(&ctx) {
             Ok(o) => {
                 println!("Total: {}  Used: {}  Free: {}", human(o.total_bytes), human(o.used_bytes), human(o.free_bytes));
                 println!("Reclaimable (estimate): {}", human(o.reclaimable_estimate_bytes));
@@ -222,7 +222,7 @@ fn main() {
         }
         Command::Duplicates { root, rm } => {
             let ctx = load_ctx(root);
-            let s = maccumcleaner_core::duplicates::DuplicatesScanner;
+            let s = macuumcleaner_core::duplicates::DuplicatesScanner;
             run_scanner(&s, &ctx, true);
             if rm.remove {
                 let items = s.scan(&ctx).map(|r| r.category.items).unwrap_or_default();

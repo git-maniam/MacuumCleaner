@@ -54,9 +54,9 @@ impl SkipList {
         &self.paths
     }
 
-    /// `<home>/Library/Application Support/MaccumCleaner/skip_list.txt`
+    /// `<home>/Library/Application Support/MacuumCleaner/skip_list.txt`
     pub fn default_path(home: &Path) -> PathBuf {
-        home.join("Library/Application Support/MaccumCleaner/skip_list.txt")
+        home.join("Library/Application Support/MacuumCleaner/skip_list.txt")
     }
 
     /// Atomically writes the list (temp file + rename), creating parent dirs.
