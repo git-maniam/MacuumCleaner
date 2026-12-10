@@ -1,0 +1,4 @@
+module CMacuumFFI [system] {
+    header "../../../crates/macuumcleaner-ffi/include/macuumcleaner.h"
+    export *
+}

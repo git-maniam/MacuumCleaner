@@ -1,0 +1,86 @@
+import Foundation
+import CMacuumFFI
+
+struct ScanItem: Codable, Identifiable, Hashable {
+    let path: String
+    let size: UInt64
+    let kind: String
+    let reason: String
+    let safe_to_remove: Bool
+    let modified_at: UInt64
+    var id: String { path }
+}
+
+struct ScanReport: Codable {
+    let id: String
+    let title: String
+    let items: [ScanItem]
+    let total_size: UInt64
+    let scanned_paths: Int
+    let duration_ms: UInt64
+}
+
+struct BreakdownEntry: Codable, Hashable { let name: String; let bytes: UInt64 }
+
+struct Overview: Codable {
+    let total_bytes: UInt64
+    let used_bytes: UInt64
+    let free_bytes: UInt64
+    let reclaimable_estimate_bytes: UInt64
+    let category_breakdown: [BreakdownEntry]
+}
+
+struct RemoveResult: Codable {
+    let removed: [String]
+    let skipped: [String]
+    let freed_bytes: UInt64
+}
+
+struct FFIError: Error, LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+private struct ErrorEnvelope: Codable { let error: String }
+
+/// Thin wrapper over the Rust C ABI. All calls are blocking; call off the main thread.
+enum Core {
+    static let root = NSHomeDirectory()
+
+    private static func take(_ p: UnsafeMutablePointer<CChar>?) throws -> Data {
+        guard let p else { throw FFIError(message: "null response from core") }
+        defer { mc_free_string(p) }
+        return Data(bytes: p, count: strlen(p))
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        if let e = try? JSONDecoder().decode(ErrorEnvelope.self, from: data) {
+            throw FFIError(message: e.error)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func scan(_ id: String) async throws -> ScanReport {
+        try await Task.detached(priority: .userInitiated) {
+            let data = try take(mc_scan(id, root))
+            return try decode(ScanReport.self, data)
+        }.value
+    }
+
+    static func overview() async throws -> Overview {
+        try await Task.detached(priority: .userInitiated) {
+            try decode(Overview.self, try take(mc_overview(root)))
+        }.value
+    }
+
+    /// Only call after explicit user confirmation.
+    static func remove(_ items: [ScanItem]) async throws -> RemoveResult {
+        try await Task.detached(priority: .userInitiated) {
+            let json = try JSONEncoder().encode(items)
+            guard let s = String(data: json, encoding: .utf8) else {
+                throw FFIError(message: "encoding failed")
+            }
+            return try decode(RemoveResult.self, try take(mc_remove(s, root, true)))
+        }.value
+    }
+}

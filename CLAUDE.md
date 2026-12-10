@@ -63,8 +63,8 @@ Safety rules from SPEC §4.3 to preserve in any implementation: skip list checke
 | hidden_files | hidden_files.rs | DONE. `HiddenOrphansScanner` id "hidden_files"; broad allowlist; always safe_to_remove=false |
 | CLI wiring | cli main.rs | DONE. Global `--root` (default $HOME); subcommands overview, cleanup [--only], duplicates, biggest, disk-map, login-items, extensions, leftovers, hidden, list-apps; every command honors the skip list; opt-in `cleanup --remove` / `duplicates --remove` (`--yes`, `--include-unsafe`, `--permanent`; default move-to-Trash; tests in cli/tests/remove.rs) |
 
-### Next (core, CLI remove flow, FFI all implemented)
-1. (done) mc_remove hardened. Possible follow-up: canonical-form skip-list matching in `SkipList::contains` itself (macOS /var vs /private/var) for CLI/other callers.
-2. (done) Safari format verified; confirm speedup `<root>/system/` convention.
-3. SwiftUI shell: consume `macuumcleaner-ffi` (static lib + `include/macuumcleaner.h`).
-4. Your decisions (SPEC §6/§7), walking through step by step: (1) bundle id = DECIDED `io.github.git-maniam.macuumcleaner`; (2) product name = DECIDED `MacuumCleaner` (crates/identifiers renamed from the old `Maccum…` spelling) — v0.1 scope still open; (3) license = DECIDED MIT (Cargo.toml set to `MIT`); (4) code signing/notarization (needs Apple Developer account). Code still uses `MacuumCleaner` for the app-support dir (skip_list::default_path) — align with bundle id when the name is final.
+### Next
+1. Launch `build/MacuumCleaner.app` and eyeball the UI; grant Full Disk Access; fix UX bugs.
+2. Add uninstaller to FFI (list apps + leftovers) and wire the Uninstaller view.
+3. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.
+4. Before public release: trademark/App Store name check, icon, DMG packaging, privacy stance (SPEC §6).
