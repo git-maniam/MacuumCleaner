@@ -34,6 +34,16 @@ final class MemoryPulse: ObservableObject {
     }
 }
 
+// MARK: - Scale (text grows with tile size)
+
+private struct BentoScaleKey: EnvironmentKey { static let defaultValue: CGFloat = 1 }
+extension EnvironmentValues {
+    var bentoScale: CGFloat {
+        get { self[BentoScaleKey.self] }
+        set { self[BentoScaleKey.self] = newValue }
+    }
+}
+
 // MARK: - Tile chrome
 
 /// A bento tile: vivid gradient with soft colour blobs, hover lift, click to open.
@@ -45,6 +55,7 @@ struct BentoTile<Content: View>: View {
     let action: () -> Void
     @ViewBuilder var content: () -> Content
     @State private var hovering = false
+    @Environment(\.bentoScale) private var k
 
     var body: some View {
         Button(action: action) {
@@ -61,13 +72,13 @@ struct BentoTile<Content: View>: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image(systemName: icon ?? section.icon).font(.system(size: 13, weight: .bold))
-                            .frame(width: 26, height: 26)
-                            .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 8 * k) {
+                    HStack(spacing: 8 * k) {
+                        Image(systemName: icon ?? section.icon).font(.system(size: 13 * k, weight: .bold))
+                            .frame(width: 26 * k, height: 26 * k)
+                            .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 8 * k, style: .continuous))
                         Text((title ?? section.rawValue).uppercased())
-                            .font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(0.8)
+                            .font(.system(size: 11 * k, weight: .heavy, design: .rounded)).tracking(0.8)
                             .opacity(0.9)
                         Spacer()
                         Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .bold))
@@ -75,7 +86,7 @@ struct BentoTile<Content: View>: View {
                     }
                     content()
                 }
-                .padding(16)
+                .padding(16 * k)
                 .foregroundStyle(.white)
             }
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -92,15 +103,17 @@ struct BentoTile<Content: View>: View {
 struct HeroNumber: View {
     let text: String
     var size: CGFloat = 30
+    @Environment(\.bentoScale) private var k
     var body: some View {
-        Text(text).font(.system(size: size, weight: .heavy, design: .rounded))
+        Text(text).font(.system(size: size * k, weight: .heavy, design: .rounded))
             .monospacedDigit().minimumScaleFactor(0.5).lineLimit(1)
     }
 }
 
 struct Caption: View {
     let text: String
-    var body: some View { Text(text).font(.system(size: 12, weight: .medium)).opacity(0.85).lineLimit(2) }
+    @Environment(\.bentoScale) private var k
+    var body: some View { Text(text).font(.system(size: 12 * k, weight: .medium)).opacity(0.85).lineLimit(2) }
 }
 
 // MARK: - Mini visuals
@@ -134,6 +147,7 @@ struct Sparkline: View {
 /// Glowing white ring for the disk tile.
 struct GlowRing: View {
     let fraction: Double
+    @Environment(\.bentoScale) private var k
     var body: some View {
         ZStack {
             Circle().stroke(.white.opacity(0.2), lineWidth: 14)
@@ -143,7 +157,7 @@ struct GlowRing: View {
                 .shadow(color: .white.opacity(0.7), radius: 6)
             VStack(spacing: 0) {
                 HeroNumber(text: "\(Int((fraction * 100).rounded()))%", size: 34)
-                Text("used").font(.caption.weight(.semibold)).opacity(0.85)
+                Text("used").font(.system(size: 11 * k, weight: .semibold)).opacity(0.85)
             }
         }
     }
@@ -222,7 +236,6 @@ struct BentoHome: View {
     @State private var overview: Overview?
     @State private var appeared = false
 
-    private let unit: CGFloat = 150
     private let gap: CGFloat = 14
 
     private func open(_ s: Section, _ anchor: UnitPoint) {
@@ -244,14 +257,26 @@ struct BentoHome: View {
     private func enter(_ i: Int) -> some ViewModifier { Entrance(index: i, appeared: appeared) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: gap) {
-                header
-                row1
-                row2
-                row3
+        GeometryReader { g in
+            // 4 equal columns sized to the window (capped on very wide screens),
+            // rows sized so the grid fills the height without scrolling when it can.
+            // Row height follows the window height; column width follows the
+            // window width but never gets wider than ~1.6x the row height, so
+            // tiles keep their shape and the grid is centred on huge screens.
+            let unit = min(max((g.size.height - 48 - 70 - gap * 4) / 4, 130), 330)
+            let c = floor(min((g.size.width - 48 - 3 * gap) / 4, unit * 1.6))
+            ScrollView {
+                VStack(alignment: .leading, spacing: gap) {
+                    header
+                    row1(c, unit)
+                    row2(c, unit)
+                    row3(c, unit)
+                }
+                .frame(width: 4 * c + 3 * gap)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity, minHeight: g.size.height)
+                .environment(\.bentoScale, min(max(unit / 160, 1), 1.9))
             }
-            .padding(24)
         }
         .task {
             await loadOverview()
@@ -269,26 +294,16 @@ struct BentoHome: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                .font(.system(size: 11, weight: .bold, design: .rounded)).tracking(1).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(greeting) ✦").font(.system(size: 30, weight: .heavy, design: .rounded))
-                if overview != nil {
-                    Text("Your Mac is \(Int((usedFraction * 100).rounded()))% full")
-                        .font(.system(size: 18, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .modifier(enter(0))
+        HomeHeader(greeting: greeting, fullText: overview == nil ? nil : "Your Mac is \(Int((usedFraction * 100).rounded()))% full")
+            .modifier(enter(0))
     }
 
     // Row 1: Disk (2x2) | Cleanup (2x1) over Trash + Memory
-    private var row1: some View {
+    private func row1(_ c: CGFloat, _ unit: CGFloat) -> some View {
         HStack(alignment: .top, spacing: gap) {
             BentoTile(section: .overview, title: "Disk", icon: "internaldrive.fill", action: { open(.diskMap, .topLeading) }) {
                 HStack(spacing: 18) {
-                    GlowRing(fraction: usedFraction).frame(width: 140, height: 140)
+                    GlowRing(fraction: usedFraction).frame(width: min(unit * 1.15, c * 0.85), height: min(unit * 1.15, c * 0.85))
                     VStack(alignment: .leading, spacing: 6) {
                         if let o = overview {
                             HeroNumber(text: formatBytes(o.free_bytes), size: 28)
@@ -300,25 +315,27 @@ struct BentoHome: View {
                         }
                     }
                 }
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(height: unit * 2 + gap)
+            .frame(width: 2 * c + gap, height: unit * 2 + gap)
             .modifier(enter(1))
 
             VStack(spacing: gap) {
                 BentoTile(section: .cleanup, action: { open(.cleanup, .topTrailing) }) {
                     cleanupBody
                 }
-                .frame(height: unit)
+                .frame(width: 2 * c + gap, height: unit)
                 .modifier(enter(2))
                 HStack(spacing: gap) {
                     BentoTile(section: .cleanup, title: "Trash", icon: "trash.fill", tint: .red, action: { open(.cleanup, .trailing) }) {
                         trashBody
                     }
+                    .frame(width: c)
                     .modifier(enter(3))
                     BentoTile(section: .speedup, title: "Memory", icon: "memorychip", tint: .mint, action: { open(.speedup, .trailing) }) {
                         memoryBody
                     }
+                    .frame(width: c)
                     .modifier(enter(4))
                 }
                 .frame(height: unit)
@@ -327,7 +344,7 @@ struct BentoHome: View {
     }
 
     // Row 2: Disk Map (2x1) | Apps | Duplicates
-    private var row2: some View {
+    private func row2(_ c: CGFloat, _ unit: CGFloat) -> some View {
         HStack(spacing: gap) {
             BentoTile(section: .diskMap, action: { open(.diskMap, .leading) }) {
                 if let r = diskMap.root {
@@ -338,43 +355,47 @@ struct BentoHome: View {
                     Caption(text: diskMap.scanning ? "Mapping your disk…" : "See where your space goes")
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(width: 2 * c + gap)
             .modifier(enter(5))
 
             HStack(spacing: gap) {
                 BentoTile(section: .uninstaller, title: "Apps", action: { open(.uninstaller, .center) }) {
                     appsBody
                 }
+                .frame(width: c)
                 .modifier(enter(6))
                 BentoTile(section: .duplicates, title: "Dupes", action: { open(.duplicates, .trailing) }) {
                     scanBody(duplicates, empty: "Find identical files", unit: "in extra copies",
                              bytes: duplicates.items.filter(\.safe_to_remove).reduce(0) { $0 + $1.size })
                 }
+                .frame(width: c)
                 .modifier(enter(7))
             }
-            .frame(maxWidth: .infinity)
         }
         .frame(height: unit)
     }
 
     // Row 3: four small tiles
-    private var row3: some View {
+    private func row3(_ c: CGFloat, _ unit: CGFloat) -> some View {
         HStack(spacing: gap) {
             BentoTile(section: .biggest, title: "Biggest", action: { open(.biggest, .bottomLeading) }) {
                 if let top = biggest.items.first {
                     HeroNumber(text: formatBytes(top.size), size: 24)
                     Caption(text: URL(fileURLWithPath: top.path).lastPathComponent)
+                    Spacer(minLength: 0)
                 } else { scanBody(biggest, empty: "Hunt the juggernauts", unit: "", bytes: 0) }
-                Spacer(minLength: 0)
             }
+            .frame(width: c)
             .modifier(enter(8))
             BentoTile(section: .hidden, title: "Hidden", action: { open(.hidden, .bottom) }) {
                 scanBody(hidden, empty: "Orphaned dotfiles", unit: "items to review", count: true)
             }
+            .frame(width: c)
             .modifier(enter(9))
             BentoTile(section: .extensions, title: "Extensions", action: { open(.extensions, .bottom) }) {
                 scanBody(extensions, empty: "Browser add-ons", unit: "installed", count: true)
             }
+            .frame(width: c)
             .modifier(enter(10))
             BentoTile(section: .speedup, title: "Login items", icon: "power", action: { open(.speedup, .bottomTrailing) }) {
                 if speedup.loaded {
@@ -385,6 +406,7 @@ struct BentoHome: View {
                 }
                 Spacer(minLength: 0)
             }
+            .frame(width: c)
             .modifier(enter(11))
         }
         .frame(height: unit)
@@ -448,9 +470,7 @@ struct BentoHome: View {
             Spacer(minLength: 0)
             HStack(spacing: -10) {
                 ForEach(Array(uninstaller.apps.sorted { $0.size > $1.size }.prefix(4))) { a in
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: a.bundle_path))
-                        .resizable().frame(width: 30, height: 30)
-                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                    AppIconChip(path: a.bundle_path)
                 }
             }
         }
@@ -467,9 +487,7 @@ struct BentoHome: View {
         } else {
             Caption(text: empty)
             Spacer(minLength: 0)
-            Text("Click to scan").font(.system(size: 11, weight: .bold))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(.white.opacity(0.22), in: Capsule())
+            ScanPill()
         }
     }
 
@@ -494,5 +512,42 @@ struct Entrance: ViewModifier {
                     shown = true
                 }
             }
+    }
+}
+
+struct ScanPill: View {
+    @Environment(\.bentoScale) private var k
+    var body: some View {
+        Text("Click to scan").font(.system(size: 11 * k, weight: .bold))
+            .padding(.horizontal, 8 * k).padding(.vertical, 3 * k)
+            .background(.white.opacity(0.22), in: Capsule())
+    }
+}
+
+struct HomeHeader: View {
+    let greeting: String
+    let fullText: String?
+    @Environment(\.bentoScale) private var k
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                .font(.system(size: 11 * k, weight: .bold, design: .rounded)).tracking(1).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(greeting) ✦").font(.system(size: 30 * k, weight: .heavy, design: .rounded))
+                if let fullText {
+                    Text(fullText).font(.system(size: 18 * k, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+struct AppIconChip: View {
+    let path: String
+    @Environment(\.bentoScale) private var k
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+            .resizable().frame(width: 30 * k, height: 30 * k)
+            .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
     }
 }
