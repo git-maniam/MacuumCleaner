@@ -45,3 +45,48 @@ struct FDABanner: View {
         .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
+
+/// Always-visible Full Disk Access status, pinned to the bottom of the sidebar.
+struct FDASidebarCard: View {
+    @ObservedObject var model: FDAModel
+    @State private var checking = false
+    private var granted: Bool { model.status == "granted" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: granted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(granted ? .green : .orange)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Full Disk Access").font(.system(size: 12, weight: .semibold))
+                    Text(granted ? "On · scans see everything" : "Off · scans may miss files")
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 6) {
+                if !granted {
+                    Button("Open Settings") { model.openSettings() }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                }
+                Button {
+                    checking = true
+                    Task { await model.refresh(); checking = false }
+                } label: {
+                    Label(checking ? "Checking…" : "Re-check", systemImage: "arrow.clockwise")
+                }
+                .controlSize(.small).disabled(checking)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background((granted ? Color.green : Color.orange).opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder((granted ? Color.green : Color.orange).opacity(0.3)))
+        .padding(10)
+        .help(granted ? "MacuumCleaner has Full Disk Access." :
+              "Without Full Disk Access, protected parts of your Library can't be scanned or cleaned.")
+    }
+}

@@ -70,10 +70,10 @@ struct ContentView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { FDASidebarCard(model: fda) }
             .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
             VStack(spacing: 0) {
-                if fda.showBanner { FDABanner(model: fda).padding([.top, .horizontal], 16) }
                 ZStack {
                     detailContent
                         .id(selection ?? .overview)
