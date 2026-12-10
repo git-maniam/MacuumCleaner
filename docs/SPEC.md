@@ -147,6 +147,48 @@ pub trait Remover {
 6. Removal remains opt-in: Biggest Files items are never pre-selected
    (`safe_to_remove=false`) but can now be moved to Trash after confirmation.
 
+### 4.5 Removal, Trash and administrator rights (implemented)
+1. **Trash is not a scan category.** It is never listed in Cleanup. Every tab that can
+   remove files shows an **"Empty Trash <size>"** button next to "Move to Trash". The
+   size is live: it refreshes on launch, when the app becomes active, and after every
+   removal. Emptying is confirmed and permanent. Items macOS protects (root-owned)
+   are offered a one-time **"Delete as administrator"** step. That step only accepts
+   paths inside `~/.Trash`.
+2. **Items already in the Trash are deleted for real**, never "moved to Trash"
+   again.
+3. **The app never runs as root.** When a normal move fails with permission denied
+   (for example, a root-owned app in `/Applications`), the user is offered "Continue as
+   administrator". The standard macOS password prompt (`osascript … with administrator
+   privileges`) then moves only the validated bundle(s) to the user's Trash and
+   `chown`s them back to the user. All paths are validated before the prompt and
+   shell-quoted.
+4. **Batch uninstall.** Several apps can be ticked and uninstalled together. Protected
+   apps are moved behind **a single** password prompt. Only Safe leftovers are taken
+   in a batch; Review-level leftovers need the single-app screen.
+5. **Protected leftovers don't abort an uninstall.** Leftovers macOS refuses to touch
+   (for example, app group containers without Full Disk Access) are skipped and
+   reported. A failed rename never falls back to copy+delete unless the error is
+   cross-device (`EXDEV`).
+6. **Browser extensions are list-only** (user decision). They are removed through
+   the browser's own settings. Safari extensions belong to their host app.
+
+### 4.6 UI shell (implemented)
+- SwiftUI, macOS 13+, in `app/`. Every module has a tab. Scans run asynchronously with
+  progress and Cancel (`mc_scan_start/status/result/cancel`).
+- **Full Disk Access** status is an always-visible card at the bottom of the sidebar:
+  green "On" when granted; orange "Off" with Open Settings when not. It re-checks
+  when the app becomes active.
+- **Base UI** = git tag `base-ui` (plain sidebar plus a dashboard). **Bento UI** (branch
+  `ui/bento`) replaces the dashboard with a home screen of live, clickable tiles: disk
+  ring, cleanup estimate, Trash, live memory sparkline, disk-map thumbnail, apps,
+  duplicates, biggest files, hidden files, extensions, and login items. Its layout is
+  4 equal columns sized to the window, capped and centred on wide screens, with text
+  scaled to tile size. Clicking a tile zooms into that tab. UI experiments live on
+  `ui/*` branches until one is chosen.
+- **Distribution:** direct (Developer ID, notarized, DMG or GitHub release). The Mac App
+  Store is not targeted: its mandatory sandbox prevents Full Disk Access cleaning
+  and uninstalling other apps. Notarize once, at the end, when all features are done.
+
 ## 5. Module specs (v0.1 depth — flesh out before implementing)
 
 ### 5.1 `overview`
@@ -227,7 +269,10 @@ pub trait Remover {
 - [x] Product name: **MacuumCleaner** (decided). Trademark/App Store name clash check still to do before release.
 - [x] Source license: MIT (`LICENSE` in repo root). Note: MIT lets anyone fork and strip the trial/paid gating in `licensing`, so any paid tier should rely on convenience/support/signed builds, not on code secrecy.
 - [ ] Icon, pricing model.
-- [ ] Which categories ship in v0.1 vs. later (suggest: overview, cleanup,
-      uninstaller, biggest_files, duplicates first; speedup/browser_extensions/
-      disk_map/hidden_files later).
-- [ ] Code-signing & notarization pipeline.
+- [x] Which categories ship in v0.1: all modules are implemented (overview, cleanup,
+      uninstaller, biggest_files, duplicates, hidden_files, browser_extensions
+      (list-only), speedup (read-only), disk_map).
+- [x] Code-signing & notarization pipeline: `scripts/release.sh [--notarize]`
+      (Developer ID, hardened runtime, notarytool profile `macuum-notary`). Final
+      notarization is deferred until all features are done.
+- [ ] Choose the final UI (Base vs. Bento or another `ui/*` experiment).
