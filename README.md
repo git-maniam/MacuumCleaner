@@ -1,5 +1,7 @@
 # MacuumCleaner
 
+<img src="app/Resources/AppIcon.png" width="128" alt="MacuumCleaner icon">
+
 An original macOS system-maintenance app, built from scratch in Rust.
 
 - Spec: [`docs/SPEC.md`](docs/SPEC.md) — read this first. It records the

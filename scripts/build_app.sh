@@ -14,6 +14,7 @@ BIN="$(cd app && swift build -c release --show-bin-path)/MacuumCleaner"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MacuumCleaner"
+cp app/Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp app/Resources/MacuumCleaner.entitlements "$ROOT/build/MacuumCleaner.entitlements"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -24,6 +25,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>MacuumCleaner</string>
     <key>CFBundleDisplayName</key><string>MacuumCleaner</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleExecutable</key><string>MacuumCleaner</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>

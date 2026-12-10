@@ -83,3 +83,5 @@ Coming-soon tabs now built (compiled + launch only; NOT yet clicked through): Hi
 1. Click through Speedup, Disk Map and Browser Extensions tabs.
 2. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.
 3. Before public release: trademark/App Store name check, icon, DMG packaging, privacy stance (SPEC §6), re-notarize.
+
+**Icon:** "Vacuum Mac" (Midnight style): `app/Resources/AppIcon.svg` is the master; `scripts/make_icon.sh` regenerates `AppIcon.icns`/`.png`; `build_app.sh` bundles it.
