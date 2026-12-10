@@ -10,6 +10,8 @@ description = "Scanning/cleaning engine for MaccumCleaner. UI-agnostic."
 thiserror = "1"
 walkdir = "2"
 blake3 = "1"
+libc = "0.2"
+plist = "1"
 
 [dev-dependencies]
 tempfile = "3"

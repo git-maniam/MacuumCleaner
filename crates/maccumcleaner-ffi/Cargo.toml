@@ -1,0 +1,18 @@
+[package]
+name = "maccumcleaner-ffi"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "C ABI over maccumcleaner-core for the SwiftUI shell."
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+maccumcleaner-core = { path = "../maccumcleaner-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

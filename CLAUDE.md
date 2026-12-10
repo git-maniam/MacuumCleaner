@@ -38,3 +38,33 @@ Key cross-file contracts (defined in [lib.rs](crates/maccumcleaner-core/src/lib.
 Safety rules from SPEC §4.3 to preserve in any implementation: skip list checked before anything is shown as removable; stay within the home directory unless Full Disk Access is granted; every scanner must be runnable against a virtual root.
 
 `duplicates` is specced as two-pass (group by size, then blake3 hash same-size groups, then byte-compare to confirm). `blake3`, `walkdir` and `thiserror` are already core dependencies.
+
+## Progress log & resume guide (keep updated after every task)
+
+**Env:** Homebrew rust/llvm were reinstalled (rustc 1.100.1) and re-pinned; the old libz3 workaround is no longer needed.
+
+**Parallel-work rules:** one agent per module file; agents must not edit `CLAUDE.md`, `lib.rs`, `Cargo.toml` or `maccumcleaner-cli/src/main.rs` (the coordinator does). Shared helper: `fsutil::dir_size`. Deps already added: `libc`, `plist`, `walkdir`, `blake3`, `thiserror`; dev: `tempfile`.
+
+### Status (all batches merged: `cargo test --workspace` = 60 pass, clippy clean)
+| Module | File | Status / API notes |
+|---|---|---|
+| overview | overview.rs | DONE. statvfs; `DiskOverview.category_breakdown` |
+| cleanup (5 scanners) | cleanup.rs | DONE. 8 tests |
+| remover | remover.rs | DONE. `FsRemover::new(skip_list, trash_dir)`; root/trash refusal = `RemoveError::Io(PermissionDenied)` |
+| uninstaller | uninstaller.rs | DONE. `list_apps(ctx)`, `list_installed_apps()`, `find_leftovers(ctx,&app)`, `LeftoverScanner`; `list_apps_in(dirs,ctx)` added; scans `<root>/Applications` (+ `/Applications` only when root==$HOME), dedupes by bundle id |
+| file_manager | file_manager.rs | DONE. `BiggestFilesScanner{limit,min_size_bytes}`, `scan_with_progress` |
+| duplicates | duplicates.rs | DONE. `find_duplicates(ctx)`, `DuplicatesScanner` |
+| disk_map | disk_map.rs | DONE. `build_disk_map(ctx, max_depth) -> DiskMapNode` |
+| speedup | speedup.rs | DONE (read-only). `list_login_items`, `parse_vm_stat`, `get_memory_stats`; system dirs mapped under `<root>/system/Library/...` (convention to confirm) |
+| browser_extensions | browser_extensions.rs | DONE (Chromium + `SafariSource`; Safari plist keys under AppExtensions/ are UNVERIFIED assumptions — check on a real Mac, needs Full Disk Access). `ExtensionSource::list_extensions(&ctx)` |
+| licensing, permissions | licensing.rs, permissions.rs | DONE. `TrialBackend` (14d), `ensure_full_disk_access()` |
+| skip_list | skip_list.rs | DONE. `add` now returns `io::Result`; `save/load/default_path` |
+| FFI | crates/maccumcleaner-ffi | DONE. C ABI (JSON in/out): `mc_scan(scanner_id, root)`, `mc_overview(root)`, `mc_remove(items_json, root, move_to_trash)`, `mc_free_string`; header `include/maccumcleaner.h`; catch_unwind on all; mc_remove re-checks skip list, trash = `<root>/.Trash`. NOTE: mc_remove trusts paths in items_json (no re-scan validation) — consider validating against a fresh scan |
+| hidden_files | hidden_files.rs | DONE. `HiddenOrphansScanner` id "hidden_files"; broad allowlist; always safe_to_remove=false |
+| CLI wiring | cli main.rs | DONE. Global `--root` (default $HOME); subcommands overview, cleanup [--only], duplicates, biggest, disk-map, login-items, extensions, leftovers, hidden, list-apps; every command honors the skip list; opt-in `cleanup --remove` / `duplicates --remove` (`--yes`, `--include-unsafe`, `--permanent`; default move-to-Trash; tests in cli/tests/remove.rs) |
+
+### Next (core, CLI remove flow, FFI all implemented)
+1. Harden `mc_remove`: validate paths against a fresh scan / home-dir bounds.
+2. Verify Safari plist keys on a real Mac (FDA needed); confirm speedup `<root>/system/` convention.
+3. SwiftUI shell: consume `maccumcleaner-ffi` (static lib + `include/maccumcleaner.h`).
+4. Your decisions (SPEC §6/§7): product name, bundle id, v0.1 scope, signing/notarization, license choice.

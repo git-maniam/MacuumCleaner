@@ -10,6 +10,8 @@
 pub mod model;
 pub mod scan_context;
 pub mod skip_list;
+pub mod fsutil;
+pub mod remover;
 
 pub mod overview;
 pub mod cleanup;
