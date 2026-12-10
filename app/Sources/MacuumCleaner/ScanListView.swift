@@ -10,25 +10,65 @@ final class ScanModel: ObservableObject {
     @Published var hasScanned = false
     @Published var message: String?
     @Published var error: String?
+    @Published var scannedCount: UInt64 = 0
+    /// Scanner id -> title/items, in scanner order (for grouped display).
+    @Published var reports: [(id: String, title: String, items: [ScanItem])] = []
+    private var currentHandle: UInt64?
+    private var cancelRequested = false
 
     init(scannerIDs: [String]) { self.scannerIDs = scannerIDs }
 
     var selectedItems: [ScanItem] { items.filter { selected.contains($0.path) } }
     var selectedBytes: UInt64 { selectedItems.reduce(0) { $0 + $1.size } }
 
+    func cancel() {
+        cancelRequested = true
+        if let h = currentHandle { Core.scanCancel(h) }
+    }
+
+    /// Runs one scanner via the async start/poll/result path.
+    private func runScanner(_ id: String, base: UInt64) async throws -> ScanReport? {
+        let h = try Core.scanStart(id)
+        currentHandle = h
+        defer { currentHandle = nil }
+        if cancelRequested { Core.scanCancel(h) }
+        while true {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            let st = try Core.scanStatus(h)
+            scannedCount = base + st.scanned
+            switch st.state {
+            case "running": continue
+            case "done": return try Core.scanResult(h)
+            case "cancelled": _ = try? Core.scanResult(h); return nil
+            default:
+                _ = try? Core.scanResult(h)
+                throw FFIError(message: st.error ?? "scan failed")
+            }
+        }
+    }
+
     func scan() async {
         scanning = true; error = nil; message = nil
+        cancelRequested = false; scannedCount = 0
         defer { scanning = false; hasScanned = true }
         var all: [ScanItem] = []
+        var reps: [(id: String, title: String, items: [ScanItem])] = []
         var errors: [String] = []
         for id in scannerIDs {
-            do { all += try await Core.scan(id).items }
-            catch { errors.append("\(id): \(error.localizedDescription)") }
+            if cancelRequested { break }
+            do {
+                if let r = try await runScanner(id, base: scannedCount) {
+                    all += r.items
+                    reps.append((r.id, r.title, r.items))
+                }
+            } catch { errors.append("\(id): \(error.localizedDescription)") }
         }
         items = all
+        reports = reps
         // Default-check only items the engine flags as safe.
         selected = Set(all.filter(\.safe_to_remove).map(\.path))
         if !errors.isEmpty { error = errors.joined(separator: "\n") }
+        if cancelRequested { message = "Scan cancelled" }
     }
 
     /// Must only be invoked from the confirmation dialog's action.
@@ -37,10 +77,10 @@ final class ScanModel: ObservableObject {
         guard !toRemove.isEmpty else { return }
         do {
             let r = try await Core.remove(toRemove)
-            message = "Moved \(r.removed.count) item(s) to Trash, freed \(formatBytes(r.freed_bytes))"
+            let msg = "Moved \(r.removed.count) item(s) to Trash, freed \(formatBytes(r.freed_bytes))"
                 + (r.skipped.isEmpty ? "" : "; skipped \(r.skipped.count)")
             await scan()
-            message = message  // keep
+            message = msg
         } catch {
             self.error = error.localizedDescription
         }
@@ -51,6 +91,7 @@ struct ScanResultList: View {
     @ObservedObject var model: ScanModel
     let removable: Bool
     let section: Section
+    var grouped = false
     @State private var confirming = false
     private var scannedOnce: Bool { model.hasScanned }
 
@@ -66,7 +107,10 @@ struct ScanResultList: View {
                 }
                 .buttonStyle(.borderedProminent).tint(section.color).controlSize(.large)
                 .disabled(model.scanning)
-                if model.scanning { ProgressView().controlSize(.small) }
+                if model.scanning {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel") { model.cancel() }.controlSize(.large)
+                }
                 Spacer()
                 if removable && !model.items.isEmpty {
                     Pill(text: "\(model.selected.count) selected · \(formatBytes(model.selectedBytes))", color: section.color)
@@ -87,6 +131,8 @@ struct ScanResultList: View {
                 VStack(spacing: 14) {
                     ProgressView().controlSize(.large)
                     Text("Scanning your Mac…").font(.headline)
+                    Text("\(model.scannedCount) files scanned").font(.callout).monospacedDigit()
+                    Button("Cancel") { model.cancel() }
                     Text("This can take a few minutes for large folders. You can switch tabs; the scan keeps running.")
                         .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(40)
@@ -97,6 +143,8 @@ struct ScanResultList: View {
                     Text(scannedOnce ? "Nothing found. You're all clean!" : "Press Scan to get started")
                         .foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if grouped {
+                GroupedCleanupList(model: model, section: section)
             } else {
                 List(model.items) { item in
                     let st = kindStyle(item.kind)
@@ -150,7 +198,7 @@ struct CleanupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HeaderBanner(section: .cleanup, subtitle: "Caches, logs, Trash, updater leftovers and unused languages")
-            ScanResultList(model: model, removable: true, section: .cleanup)
+            ScanResultList(model: model, removable: true, section: .cleanup, grouped: true)
         }.padding(24)
     }
 }
@@ -180,4 +228,117 @@ func displayName(_ path: String) -> String {
     let parent = url.deletingLastPathComponent().lastPathComponent
     if parent.isEmpty || parent == "/" || parent == NSUserName() { return name }
     return "\(parent) › \(name)"
+}
+
+/// App folder for cache items: the folder under Application Support / Library/Caches.
+func appGroup(_ path: String) -> String {
+    let comps = path.split(separator: "/").map(String.init)
+    for marker in ["Application Support", "Caches", "Containers", "Logs"] {
+        if let i = comps.firstIndex(of: marker), i + 1 < comps.count - 0 {
+            return comps[i + 1]
+        }
+    }
+    return URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent
+}
+
+struct GroupedCleanupList: View {
+    @ObservedObject var model: ScanModel
+    let section: Section
+    @State private var expanded: Set<String> = []
+    @State private var seeded = false
+
+    private func triState(_ items: [ScanItem]) -> Int {
+        let n = items.filter { model.selected.contains($0.path) }.count
+        return n == 0 ? 0 : (n == items.count ? 2 : 1)
+    }
+    private func toggle(_ items: [ScanItem]) {
+        if triState(items) == 2 { items.forEach { model.selected.remove($0.path) } }
+        else { items.forEach { model.selected.insert($0.path) } }
+    }
+    private func total(_ items: [ScanItem]) -> UInt64 { items.reduce(0) { $0 + $1.size } }
+
+    private func checkbox(_ items: [ScanItem]) -> some View {
+        let t = triState(items)
+        return Button { toggle(items) } label: {
+            Image(systemName: t == 2 ? "checkmark.square.fill" : (t == 1 ? "minus.square.fill" : "square"))
+                .foregroundStyle(t == 0 ? Color.secondary : section.color)
+                .font(.title3)
+        }.buttonStyle(.plain)
+    }
+
+    private func header(_ title: String, _ items: [ScanItem]) -> some View {
+        HStack(spacing: 10) {
+            checkbox(items)
+            Text(title).font(.headline)
+            Pill(text: "\(items.count)", color: section.color)
+            Spacer()
+            Text(formatBytes(total(items))).font(.callout.weight(.semibold)).monospacedDigit()
+        }
+    }
+
+    private func row(_ item: ScanItem) -> some View {
+        HStack(spacing: 10) {
+            Toggle("", isOn: Binding(
+                get: { model.selected.contains(item.path) },
+                set: { on in if on { model.selected.insert(item.path) } else { model.selected.remove(item.path) } }
+            )).labelsHidden()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayName(item.path)).font(.body.weight(.medium)).lineLimit(1)
+                Text(item.path).font(.caption2).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer()
+            Pill(text: item.safe_to_remove ? "Safe" : "Review", color: item.safe_to_remove ? .green : .orange)
+            Text(formatBytes(item.size)).font(.callout).monospacedDigit().frame(minWidth: 70, alignment: .trailing)
+        }.padding(.vertical, 2)
+    }
+
+    private func binding(_ key: String) -> Binding<Bool> {
+        Binding(get: { expanded.contains(key) },
+                set: { on in if on { expanded.insert(key) } else { expanded.remove(key) } })
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Image(systemName: "checklist").foregroundStyle(section.color)
+                Text("\(model.selected.count) items · \(formatBytes(model.selectedBytes)) selected")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+            }.padding(.horizontal, 4)
+            List {
+                ForEach(model.reports.filter { !$0.items.isEmpty }, id: \.id) { rep in
+                    let sorted = rep.items.sorted { $0.size > $1.size }
+                    DisclosureGroup(isExpanded: binding(rep.id)) {
+                        if rep.id == "cleanup.caches" {
+                            let byApp = Dictionary(grouping: sorted, by: { appGroup($0.path) })
+                            let apps = byApp.keys.sorted { total(byApp[$0]!) > total(byApp[$1]!) }
+                            ForEach(apps, id: \.self) { app in
+                                let its = byApp[app]!
+                                if its.count == 1 { row(its[0]) }
+                                else {
+                                    DisclosureGroup(isExpanded: binding(rep.id + "/" + app)) {
+                                        ForEach(its) { row($0) }
+                                    } label: { header(app, its) }
+                                }
+                            }
+                        } else {
+                            ForEach(sorted) { row($0) }
+                        }
+                    } label: { header(rep.title, sorted) }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .onAppear { seed() }
+        .onChange(of: model.reports.map(\.id)) { _ in seeded = false; seed() }
+        .onChange(of: model.hasScanned) { _ in seeded = false; seed() }
+    }
+
+    private func seed() {
+        guard !seeded, !model.reports.isEmpty else { return }
+        seeded = true
+        expanded = Set(model.reports.filter { $0.items.count <= 5 }.map(\.id))
+    }
 }

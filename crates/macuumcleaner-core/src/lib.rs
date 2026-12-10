@@ -39,6 +39,8 @@ pub enum ScanError {
     },
     #[error("not yet implemented: {0}")]
     NotImplemented(&'static str),
+    #[error("scan cancelled")]
+    Cancelled,
 }
 
 /// Common error type for removers.

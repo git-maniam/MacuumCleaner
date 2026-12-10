@@ -83,4 +83,61 @@ enum Core {
             return try decode(RemoveResult.self, try take(mc_remove(s, root, true)))
         }.value
     }
+
+    // MARK: FDA, apps, async scans
+
+    static func fdaStatus() async -> FDAStatus {
+        (try? await Task.detached {
+            try decode(FDAStatus.self, try take(mc_fda_status()))
+        }.value) ?? FDAStatus(status: "unknown", explanation: "", hint: "")
+    }
+
+    static func listApps() async throws -> [AppInfo] {
+        try await Task.detached(priority: .userInitiated) {
+            try decode(AppList.self, try take(mc_list_apps(root))).apps
+        }.value
+    }
+
+    static func leftovers(bundlePath: String) async throws -> ScanReport {
+        try await Task.detached(priority: .userInitiated) {
+            try decode(ScanReport.self, try take(mc_leftovers(bundlePath, root)))
+        }.value
+    }
+
+    /// Only call after explicit user confirmation.
+    static func removeApp(bundlePath: String, leftovers: [ScanItem]) async throws -> RemoveResult {
+        try await Task.detached(priority: .userInitiated) {
+            let json = try JSONEncoder().encode(leftovers)
+            guard let s = String(data: json, encoding: .utf8) else {
+                throw FFIError(message: "encoding failed")
+            }
+            return try decode(RemoveResult.self, try take(mc_remove_app(bundlePath, s, root, true)))
+        }.value
+    }
+
+    static func scanStart(_ id: String) throws -> UInt64 {
+        try decode(HandleEnvelope.self, try take(mc_scan_start(id, root))).handle
+    }
+    static func scanStatus(_ h: UInt64) throws -> ScanStatus {
+        try decode(ScanStatus.self, try take(mc_scan_status(h)))
+    }
+    static func scanResult(_ h: UInt64) throws -> ScanReport {
+        try decode(ScanReport.self, try take(mc_scan_result(h)))
+    }
+    static func scanCancel(_ h: UInt64) {
+        _ = try? take(mc_scan_cancel(h))
+    }
 }
+
+struct FDAStatus: Codable { let status: String; let explanation: String; let hint: String }
+struct AppInfo: Codable, Identifiable, Hashable {
+    let name: String
+    let bundle_id: String?
+    let version: String?
+    let bundle_path: String
+    let size: UInt64
+    var id: String { bundle_path }
+}
+struct AppList: Codable { let apps: [AppInfo] }
+struct HandleEnvelope: Codable { let handle: UInt64 }
+struct ScanStatus: Codable { let state: String; let scanned: UInt64; let error: String? }

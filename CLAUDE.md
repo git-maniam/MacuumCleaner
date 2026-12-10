@@ -65,9 +65,9 @@ Safety rules from SPEC §4.3 to preserve in any implementation: skip list checke
 
 ### UI review findings (from screenshots of every tab)
 Fixed: usage-ring red blob; scans lost on tab switch (models now owned by ContentView); blank list while scanning (now a progress message); duplicate-looking "Cache" rows (now "parent › name"); sparse files over-reported (Docker.raw showed 494 GB: `fsutil::size_on_disk` = min(len, blocks*512)); GB vs MB wording.
-Open: (a) first scan triggers macOS "access data from other apps" prompt that BLOCKS scans until the user clicks Allow — add an in-app Full Disk Access onboarding banner (permissions module has `ensure_full_disk_access`); (b) Uninstaller tab is a placeholder over updater leftovers — needs FFI `mc_list_apps`/`mc_leftovers` + app list UI; (c) Duplicates/Biggest scan the whole home with no progress/cancel; (d) Cleanup default-selects 140 items (7+ GB) — consider grouping per app/category with collapsible sections; (e) build/ app signed but not re-notarized after UI changes.
+Items (a)-(e) DONE: FDA onboarding banner (`FDABanner.swift`); real Uninstaller (`UninstallerView.swift`, FFI `mc_list_apps`/`mc_leftovers`/`mc_remove_app`); async scans with progress + cancel (`mc_scan_start/status/result/cancel`, `ScanContext.cancel/progress`); Cleanup grouped by scanner/app with collapsible sections; build re-notarized (stapled, spctl accepted). Runtime click-through of the new screens is NOT yet done (only launch verified). A cancelled handle returns "unknown handle" from `mc_scan_status` (Swift treats it as cancelled).
 
 ### Next
-1. Items (a)-(e) above.
+1. Click through new screens in the GUI (banner, uninstall flow, cancel, grouping); confirm sparse-size fix in Biggest Files.
 2. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.
 3. Before public release: trademark/App Store name check, icon, DMG packaging, privacy stance (SPEC §6), re-notarize.

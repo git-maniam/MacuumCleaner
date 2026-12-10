@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 @main
 struct MacuumCleanerApp: App {
@@ -37,7 +38,8 @@ struct ContentView: View {
         "cleanup.caches", "cleanup.logs", "cleanup.trash",
         "cleanup.updater_leftovers", "cleanup.unused_languages",
     ])
-    @StateObject private var uninstallerModel = ScanModel(scannerIDs: ["cleanup.updater_leftovers"])
+    @StateObject private var uninstaller = UninstallerModel()
+    @StateObject private var fda = FDAModel()
     @StateObject private var biggestModel = ScanModel(scannerIDs: ["file_manager.biggest_files"])
     @StateObject private var duplicatesModel = ScanModel(scannerIDs: ["duplicates"])
 
@@ -65,14 +67,25 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
-            switch selection ?? .overview {
-            case .overview: OverviewView()
-            case .cleanup: CleanupView(model: cleanupModel)
-            case .uninstaller: ListScanView(section: .uninstaller, model: uninstallerModel, removable: false)
-            case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: false)
-            case .duplicates: ListScanView(section: .duplicates, model: duplicatesModel, removable: true)
-            case let s: ComingSoonView(section: s)
+            VStack(spacing: 0) {
+                if fda.showBanner { FDABanner(model: fda).padding([.top, .horizontal], 16) }
+                detailContent
             }
+        }
+        .task { await fda.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await fda.refresh() }
+        }
+    }
+
+    @ViewBuilder private var detailContent: some View {
+        switch selection ?? .overview {
+        case .overview: OverviewView()
+        case .cleanup: CleanupView(model: cleanupModel)
+        case .uninstaller: UninstallerView(model: uninstaller)
+        case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: false)
+        case .duplicates: ListScanView(section: .duplicates, model: duplicatesModel, removable: true)
+        case let s: ComingSoonView(section: s)
         }
     }
 }

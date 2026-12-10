@@ -2,6 +2,7 @@
 #define MACUUMCLEANER_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,32 @@ char *mc_overview(const char *root);
  * is re-checked; any skip-listed item refuses the whole call.
  * -> {"removed":[...],"skipped":[...],"freed_bytes":N} */
 char *mc_remove(const char *items_json, const char *root, bool move_to_trash);
+
+/* -> {"status":"granted|denied|unknown","explanation","hint"} */
+char *mc_fda_status(void);
+
+/* -> {"apps":[{"name","bundle_id","version","bundle_path","size"}]} */
+char *mc_list_apps(const char *root);
+
+/* Leftovers of the app at bundle_path (must be one returned by mc_list_apps).
+ * -> same report shape as mc_scan */
+char *mc_leftovers(const char *bundle_path, const char *root);
+
+/* Background scans. mc_scan_start -> {"handle":N}
+ * mc_scan_status -> {"state":"running|done|cancelled|error","scanned":N,"error"?}
+ * mc_scan_result -> report JSON (same shape as mc_scan); removes the job; error
+ *   if the scan is not done. mc_scan_cancel -> {"ok":true}; sets the cancel
+ *   flag and removes the job (the handle is invalid afterwards). */
+char *mc_scan_start(const char *scanner_id, const char *root);
+char *mc_scan_status(uint64_t handle);
+char *mc_scan_result(uint64_t handle);
+char *mc_scan_cancel(uint64_t handle);
+
+/* Moves a *.app bundle (directly inside <root>/Applications or /Applications)
+ * plus leftovers_json (array of {"path"}, inside root) to <root>/.Trash.
+ * -> same shape as mc_remove */
+char *mc_remove_app(const char *bundle_path, const char *leftovers_json,
+                    const char *root, bool move_to_trash);
 
 /* Frees a string returned by this library. NULL is a no-op. */
 void mc_free_string(char *s);

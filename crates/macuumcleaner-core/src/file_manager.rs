@@ -70,10 +70,14 @@ impl BiggestFilesScanner {
             .filter_entry(|e| !ctx.is_skipped(e.path()));
 
         for entry in walker.filter_map(Result::ok) {
+            if ctx.is_cancelled() {
+                return Err(ScanError::Cancelled);
+            }
             if !entry.file_type().is_file() {
                 continue;
             }
             scanned += 1;
+            ctx.bump_progress();
             if self.limit == 0 {
                 continue;
             }
@@ -194,5 +198,20 @@ mod tests {
             .unwrap();
         assert_eq!(seen, 2);
         assert_eq!(r.category.items.len(), 2);
+    }
+
+    #[test]
+    fn cancellation_and_progress() {
+        let t = tempfile::tempdir().unwrap();
+        write(t.path(), "a", 1);
+        write(t.path(), "b", 2);
+        let ctx = ScanContext::new(t.path());
+        BiggestFilesScanner::default().scan(&ctx).unwrap();
+        assert_eq!(ctx.progress.load(std::sync::atomic::Ordering::Relaxed), 2);
+        ctx.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(matches!(
+            BiggestFilesScanner::default().scan(&ctx),
+            Err(ScanError::Cancelled)
+        ));
     }
 }

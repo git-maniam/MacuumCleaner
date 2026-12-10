@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime};
 
 use walkdir::WalkDir;
@@ -40,11 +41,15 @@ pub fn find_duplicates(ctx: &ScanContext) -> Result<(Vec<DuplicateGroup>, usize)
         .into_iter()
         .filter_entry(|e| e.depth() == 0 || !ctx.is_skipped(e.path()));
     for entry in walker.filter_map(Result::ok) {
+        if ctx.is_cancelled() {
+            return Err(ScanError::Cancelled);
+        }
         if !entry.file_type().is_file() {
             continue;
         }
         let Ok(meta) = entry.metadata() else { continue };
         scanned += 1;
+        ctx.bump_progress();
         if meta.len() == 0 {
             continue;
         }
@@ -59,13 +64,16 @@ pub fn find_duplicates(ctx: &ScanContext) -> Result<(Vec<DuplicateGroup>, usize)
     for (size, files) in by_size.into_iter().filter(|(_, v)| v.len() > 1) {
         let mut by_hash: HashMap<blake3::Hash, Vec<Candidate>> = HashMap::new();
         for c in files {
+            if ctx.is_cancelled() {
+                return Err(ScanError::Cancelled);
+            }
             // Unreadable files are silently dropped (degrade gracefully).
-            if let Ok(h) = hash_file(&c.path) {
+            if let Ok(h) = hash_file(&c.path, &ctx.cancel) {
                 by_hash.entry(h).or_default().push(c);
             }
         }
         for (hash, cands) in by_hash.into_iter().filter(|(_, v)| v.len() > 1) {
-            for mut confirmed in confirm_identical(cands) {
+            for mut confirmed in confirm_identical(cands, ctx)? {
                 if confirmed.len() < 2 {
                     continue;
                 }
@@ -85,31 +93,47 @@ pub fn find_duplicates(ctx: &ScanContext) -> Result<(Vec<DuplicateGroup>, usize)
             }
         }
     }
+    if ctx.is_cancelled() {
+        return Err(ScanError::Cancelled);
+    }
     groups.sort_by(|a, b| a.paths[0].cmp(&b.paths[0]));
     Ok((groups, scanned))
 }
 
 /// Partition same-hash candidates into sets that are truly byte-identical,
 /// comparing each file against a representative of each set.
-fn confirm_identical(cands: Vec<Candidate>) -> Vec<Vec<Candidate>> {
+fn confirm_identical(
+    cands: Vec<Candidate>,
+    ctx: &ScanContext,
+) -> Result<Vec<Vec<Candidate>>, ScanError> {
     let mut sets: Vec<Vec<Candidate>> = Vec::new();
     'next: for c in cands {
         for set in &mut sets {
-            if files_equal(&set[0].path, &c.path).unwrap_or(false) {
+            if ctx.is_cancelled() {
+                return Err(ScanError::Cancelled);
+            }
+            if files_equal(&set[0].path, &c.path, &ctx.cancel).unwrap_or(false) {
                 set.push(c);
                 continue 'next;
             }
         }
         sets.push(vec![c]);
     }
-    sets
+    Ok(sets)
 }
 
-fn hash_file(path: &Path) -> io::Result<blake3::Hash> {
+fn cancelled_io() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "cancelled")
+}
+
+fn hash_file(path: &Path, cancel: &AtomicBool) -> io::Result<blake3::Hash> {
     let mut f = File::open(path)?;
     let mut hasher = blake3::Hasher::new();
     let mut buf = vec![0u8; BUF_SIZE];
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(cancelled_io());
+        }
         let n = f.read(&mut buf)?;
         if n == 0 {
             break;
@@ -132,12 +156,15 @@ fn fill(r: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
 }
 
 /// Streaming byte-for-byte comparison.
-fn files_equal(a: &Path, b: &Path) -> io::Result<bool> {
+fn files_equal(a: &Path, b: &Path, cancel: &AtomicBool) -> io::Result<bool> {
     let mut ra = BufReader::new(File::open(a)?);
     let mut rb = BufReader::new(File::open(b)?);
     let mut ba = vec![0u8; BUF_SIZE];
     let mut bb = vec![0u8; BUF_SIZE];
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(cancelled_io());
+        }
         let na = fill(&mut ra, &mut ba)?;
         let nb = fill(&mut rb, &mut bb)?;
         if na != nb || ba[..na] != bb[..nb] {
@@ -265,5 +292,26 @@ mod tests {
         ctx.skip_list.add(t.path().join("skipme")).unwrap();
         let (g, _) = find_duplicates(&ctx).unwrap();
         assert!(g.is_empty());
+    }
+
+    #[test]
+    fn cancelled_before_start() {
+        let t = TempDir::new().unwrap();
+        write(t.path(), "a.txt", b"same");
+        write(t.path(), "b.txt", b"same");
+        let ctx = ScanContext::new(t.path());
+        ctx.cancel.store(true, Ordering::Relaxed);
+        assert!(matches!(find_duplicates(&ctx), Err(ScanError::Cancelled)));
+        assert!(matches!(DuplicatesScanner.scan(&ctx), Err(ScanError::Cancelled)));
+    }
+
+    #[test]
+    fn progress_counts_files() {
+        let t = TempDir::new().unwrap();
+        write(t.path(), "a.txt", b"one");
+        write(t.path(), "b/c.txt", b"two");
+        let ctx = ScanContext::new(t.path());
+        find_duplicates(&ctx).unwrap();
+        assert_eq!(ctx.progress.load(Ordering::Relaxed), 2);
     }
 }
