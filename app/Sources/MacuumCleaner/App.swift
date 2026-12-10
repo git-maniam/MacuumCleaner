@@ -83,7 +83,7 @@ struct ContentView: View {
         case .overview: OverviewView()
         case .cleanup: CleanupView(model: cleanupModel)
         case .uninstaller: UninstallerView(model: uninstaller)
-        case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: false)
+        case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: true)
         case .duplicates: ListScanView(section: .duplicates, model: duplicatesModel, removable: true)
         case let s: ComingSoonView(section: s)
         }

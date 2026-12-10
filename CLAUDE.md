@@ -67,6 +67,8 @@ Safety rules from SPEC §4.3 to preserve in any implementation: skip list checke
 Fixed: usage-ring red blob; scans lost on tab switch (models now owned by ContentView); blank list while scanning (now a progress message); duplicate-looking "Cache" rows (now "parent › name"); sparse files over-reported (Docker.raw showed 494 GB: `fsutil::size_on_disk` = min(len, blocks*512)); GB vs MB wording.
 Items (a)-(e) DONE: FDA onboarding banner (`FDABanner.swift`); real Uninstaller (`UninstallerView.swift`, FFI `mc_list_apps`/`mc_leftovers`/`mc_remove_app`); async scans with progress + cancel (`mc_scan_start/status/result/cancel`, `ScanContext.cancel/progress`); Cleanup grouped by scanner/app with collapsible sections; build re-notarized (stapled, spctl accepted). Runtime click-through of the new screens is NOT yet done (only launch verified). A cancelled handle returns "unknown handle" from `mc_scan_status` (Swift treats it as cancelled).
 
+Keyword search + sort (size/path) implemented on all list tabs (`SearchSortBar`, `ScanModel.query/sortKey`); SPEC §4.4. Removal only acts on selected AND visible items. Biggest Files is now removable (nothing pre-selected). Not yet GUI-verified.
+
 ### Next
 1. Click through new screens in the GUI (banner, uninstall flow, cancel, grouping); confirm sparse-size fix in Biggest Files.
 2. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.

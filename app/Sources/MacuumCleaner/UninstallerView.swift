@@ -19,24 +19,38 @@ final class UninstallerModel: ObservableObject {
 struct UninstallerView: View {
     @ObservedObject var model: UninstallerModel
     @State private var search = ""
-    @State private var sortBySize = true
+    @State private var sortKey = "Size"
+    @State private var ascending = false
     @State private var chosen: AppInfo?
 
     private var filtered: [AppInfo] {
         let q = search.trimmingCharacters(in: .whitespaces)
-        let list = q.isEmpty ? model.apps : model.apps.filter { $0.name.localizedCaseInsensitiveContains(q) }
-        return sortBySize ? list.sorted { $0.size > $1.size }
-                          : list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let words = q.split(separator: " ").map(String.init)
+        let list = words.isEmpty ? model.apps : model.apps.filter { a in
+            words.allSatisfy { (a.name + " " + a.bundle_path).localizedCaseInsensitiveContains($0) }
+        }
+        return list.sorted { a, b in
+            switch sortKey {
+            case "Size": return a.size == b.size ? a.name < b.name : (ascending ? a.size < b.size : a.size > b.size)
+            case "Path":
+                let c = a.bundle_path.localizedStandardCompare(b.bundle_path)
+                return ascending ? c == .orderedAscending : c == .orderedDescending
+            default:
+                let c = a.name.localizedCaseInsensitiveCompare(b.name)
+                return ascending ? c == .orderedAscending : c == .orderedDescending
+            }
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HeaderBanner(section: .uninstaller, subtitle: "Remove apps together with their leftover files")
             HStack(spacing: 12) {
-                TextField("Search apps", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
-                Picker("Sort", selection: $sortBySize) {
-                    Text("Size").tag(true); Text("Name").tag(false)
-                }.pickerStyle(.segmented).frame(width: 150).labelsHidden()
+                TextField("Search apps by keyword", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                Picker("Sort", selection: $sortKey) {
+                    Text("Size").tag("Size"); Text("Name").tag("Name"); Text("Path").tag("Path")
+                }.pickerStyle(.segmented).frame(width: 200).labelsHidden()
+                Button { ascending.toggle() } label: { Image(systemName: ascending ? "arrow.up" : "arrow.down") }
                 Spacer()
                 Button { Task { await model.load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .disabled(model.loading)

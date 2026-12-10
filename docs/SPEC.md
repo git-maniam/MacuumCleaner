@@ -127,6 +127,24 @@ pub trait Remover {
 4. **Dry-run mode** for every scanner, so the CLI and tests can run without
    touching the real file system (inject a virtual `ScanContext` root).
 
+### 4.4 List-tab interaction rules (every tab that lists files or apps)
+1. **Keyword search.** Each list tab has a search box. Space-separated words are
+   AND-ed, case-insensitive, matched against the full path and the reason text
+   (Uninstaller: app name and bundle path). Example: "Antigravity" narrows the
+   list to everything belonging to that app.
+2. **Remove only what matches.** While a keyword is active, removal acts only
+   on items that are both selected and visible; hidden items are never touched,
+   even if previously ticked. "Select all matches" / "Clear matches" operate on
+   the visible set. The confirmation dialog states the filter.
+3. **Sorting.** Every list can be sorted by size or by path, ascending or
+   descending (default: size, largest first) so users can go after the largest
+   items first. Uninstaller also offers name. Grouped views (Cleanup) sort rows
+   within groups and sort app sub-groups by the same key.
+4. Search and sort are UI-layer concerns over the scan results; they never
+   change what the scanners find or the safety rules in 4.3.
+5. Removal remains opt-in: Biggest Files items are never pre-selected
+   (`safe_to_remove=false`) but can now be moved to Trash after confirmation.
+
 ## 5. Module specs (v0.1 depth — flesh out before implementing)
 
 ### 5.1 `overview`

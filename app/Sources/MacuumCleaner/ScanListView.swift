@@ -15,10 +15,48 @@ final class ScanModel: ObservableObject {
     @Published var reports: [(id: String, title: String, items: [ScanItem])] = []
     private var currentHandle: UInt64?
     private var cancelRequested = false
+    /// Keyword filter (all words must match path, name or reason) and sort order.
+    @Published var query = ""
+    @Published var sortKey: SortKey = .size
+    @Published var ascending = false
+
+    enum SortKey: String, CaseIterable, Identifiable {
+        case size = "Size", path = "Path"
+        var id: String { rawValue }
+    }
 
     init(scannerIDs: [String]) { self.scannerIDs = scannerIDs }
 
-    var selectedItems: [ScanItem] { items.filter { selected.contains($0.path) } }
+    func matches(_ item: ScanItem) -> Bool {
+        let words = query.split(separator: " ").map(String.init)
+        if words.isEmpty { return true }
+        let hay = item.path + " " + item.reason
+        return words.allSatisfy { hay.localizedCaseInsensitiveContains($0) }
+    }
+    func sorted(_ list: [ScanItem]) -> [ScanItem] {
+        list.sorted { a, b in
+            switch sortKey {
+            case .size:
+                if a.size != b.size { return ascending ? a.size < b.size : a.size > b.size }
+                return a.path < b.path
+            case .path:
+                let c = a.path.localizedStandardCompare(b.path)
+                return ascending ? c == .orderedAscending : c == .orderedDescending
+            }
+        }
+    }
+    /// Items matching the current keyword, in the chosen order.
+    var visibleItems: [ScanItem] { sorted(items.filter(matches)) }
+    var isFiltering: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+    func selectVisible(_ on: Bool) {
+        for i in items where matches(i) {
+            if on { selected.insert(i.path) } else { selected.remove(i.path) }
+        }
+    }
+
+    /// Only items that are both ticked AND visible under the current keyword,
+    /// so a search never removes anything outside what the user can see.
+    var selectedItems: [ScanItem] { items.filter { selected.contains($0.path) && matches($0) } }
     var selectedBytes: UInt64 { selectedItems.reduce(0) { $0 + $1.size } }
 
     func cancel() {
@@ -87,6 +125,44 @@ final class ScanModel: ObservableObject {
     }
 }
 
+/// Keyword search + sort controls shared by every list tab.
+struct SearchSortBar: View {
+    @ObservedObject var model: ScanModel
+    let tint: Color
+    let removable: Bool
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search by keyword, e.g. Antigravity", text: $model.query)
+                    .textFieldStyle(.plain)
+                if model.isFiltering {
+                    Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(cardFill, in: RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: 320)
+            Picker("Sort", selection: $model.sortKey) {
+                ForEach(ScanModel.SortKey.allCases) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).frame(width: 130).labelsHidden()
+            Button { model.ascending.toggle() } label: {
+                Image(systemName: model.ascending ? "arrow.up" : "arrow.down")
+            }.help(model.ascending ? "Ascending" : "Descending")
+            Spacer()
+            if model.isFiltering {
+                Text("\(model.visibleItems.count) of \(model.items.count) shown")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if removable && model.isFiltering {
+                Button("Select all matches") { model.selectVisible(true) }
+                Button("Clear matches") { model.selectVisible(false) }
+            }
+        }
+    }
+}
+
 struct ScanResultList: View {
     @ObservedObject var model: ScanModel
     let removable: Bool
@@ -113,7 +189,7 @@ struct ScanResultList: View {
                 }
                 Spacer()
                 if removable && !model.items.isEmpty {
-                    Pill(text: "\(model.selected.count) selected · \(formatBytes(model.selectedBytes))", color: section.color)
+                    Pill(text: "\(model.selectedItems.count) selected · \(formatBytes(model.selectedBytes))", color: section.color)
                     Button(role: .destructive) { confirming = true } label: {
                         Label("Move to Trash…", systemImage: "trash")
                     }
@@ -126,6 +202,9 @@ struct ScanResultList: View {
             }
             if let m = model.message {
                 Label(m, systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.callout)
+            }
+            if !model.items.isEmpty {
+                SearchSortBar(model: model, tint: section.color, removable: removable)
             }
             if model.items.isEmpty && model.scanning {
                 VStack(spacing: 14) {
@@ -143,10 +222,13 @@ struct ScanResultList: View {
                     Text(scannedOnce ? "Nothing found. You're all clean!" : "Press Scan to get started")
                         .foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.isFiltering && model.visibleItems.isEmpty {
+                Text("No results match \"\(model.query)\"")
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if grouped {
                 GroupedCleanupList(model: model, section: section)
             } else {
-                List(model.items) { item in
+                List(model.visibleItems) { item in
                     let st = kindStyle(item.kind)
                     HStack(spacing: 12) {
                         if removable {
@@ -180,7 +262,7 @@ struct ScanResultList: View {
             }
         }
         .confirmationDialog(
-            "Move \(model.selected.count) item(s) to Trash?",
+            "Move \(model.selectedItems.count) item(s) to Trash?",
             isPresented: $confirming, titleVisibility: .visible
         ) {
             Button("Move to Trash (\(formatBytes(model.selectedBytes)))", role: .destructive) {
@@ -188,7 +270,9 @@ struct ScanResultList: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Items are moved to the Trash and can be restored from there.")
+            Text(model.isFiltering
+                 ? "Only the selected items matching \"\(model.query)\" are moved; everything else is untouched. They can be restored from the Trash."
+                 : "Items are moved to the Trash and can be restored from there.")
         }
     }
 }
@@ -294,7 +378,7 @@ struct GroupedCleanupList: View {
     }
 
     private func binding(_ key: String) -> Binding<Bool> {
-        Binding(get: { expanded.contains(key) },
+        Binding(get: { model.isFiltering || expanded.contains(key) },
                 set: { on in if on { expanded.insert(key) } else { expanded.remove(key) } })
     }
 
@@ -302,17 +386,21 @@ struct GroupedCleanupList: View {
         VStack(spacing: 8) {
             HStack {
                 Image(systemName: "checklist").foregroundStyle(section.color)
-                Text("\(model.selected.count) items · \(formatBytes(model.selectedBytes)) selected")
+                Text("\(model.selectedItems.count) items · \(formatBytes(model.selectedBytes)) selected")
                     .font(.callout.weight(.semibold))
                 Spacer()
             }.padding(.horizontal, 4)
             List {
-                ForEach(model.reports.filter { !$0.items.isEmpty }, id: \.id) { rep in
-                    let sorted = rep.items.sorted { $0.size > $1.size }
+                ForEach(model.reports.filter { r in r.items.contains(where: model.matches) }, id: \.id) { rep in
+                    let sorted = model.sorted(rep.items.filter(model.matches))
                     DisclosureGroup(isExpanded: binding(rep.id)) {
                         if rep.id == "cleanup.caches" {
                             let byApp = Dictionary(grouping: sorted, by: { appGroup($0.path) })
-                            let apps = byApp.keys.sorted { total(byApp[$0]!) > total(byApp[$1]!) }
+                            let apps = byApp.keys.sorted {
+                                model.sortKey == .path
+                                    ? (model.ascending ? $0 < $1 : $0 > $1)
+                                    : (model.ascending ? total(byApp[$0]!) < total(byApp[$1]!) : total(byApp[$0]!) > total(byApp[$1]!))
+                            }
                             ForEach(apps, id: \.self) { app in
                                 let its = byApp[app]!
                                 if its.count == 1 { row(its[0]) }
