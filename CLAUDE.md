@@ -69,6 +69,8 @@ Items (a)-(e) DONE: FDA onboarding banner (`FDABanner.swift`); real Uninstaller 
 
 Keyword search + sort (size/path) implemented on all list tabs (`SearchSortBar`, `ScanModel.query/sortKey`); SPEC §4.4. Removal only acts on selected AND visible items. Biggest Files is now removable (nothing pre-selected). Not yet GUI-verified.
 
+**Release policy:** do NOT notarize or release until every feature is complete (user decision). Notarize once, at the very end.
+
 ### Next
 1. Click through new screens in the GUI (banner, uninstall flow, cancel, grouping); confirm sparse-size fix in Biggest Files.
 2. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.
