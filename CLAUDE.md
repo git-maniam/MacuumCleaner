@@ -85,3 +85,5 @@ Coming-soon tabs now built (compiled + launch only; NOT yet clicked through): Hi
 3. Before public release: trademark/App Store name check, icon, DMG packaging, privacy stance (SPEC §6), re-notarize.
 
 **Icon:** "Vacuum Mac" (Midnight style): `app/Resources/AppIcon.svg` is the master; `scripts/make_icon.sh` regenerates `AppIcon.icns`/`.png`; `build_app.sh` bundles it.
+
+**Release v0.1.0 (published):** signed and notarized DMG on GitHub Releases; Homebrew tap `git-maniam/homebrew-macuumcleaner` (cask `macuumcleaner`). For a new release bump version in `build_app.sh`, `release.sh`, `make_dmg.sh`, then update the cask version and sha256.
