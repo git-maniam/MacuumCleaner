@@ -203,7 +203,8 @@ pub trait Remover {
 
 ## 7. Open questions to resolve before v0.1 code freeze
 - [x] UI shell: native SwiftUI over Rust core (decided).
-- [ ] Product name, bundle id, icon, pricing/licensing model.
+- [x] Bundle id (working): `io.github.git-maniam.maccumcleaner` (no owned domain; derived from GitHub user). Revisit only if the product name changes, and always before first signed release.
+- [ ] Product name, icon, pricing/licensing model.
 - [ ] Which categories ship in v0.1 vs. later (suggest: overview, cleanup,
       uninstaller, biggest_files, duplicates first; speedup/browser_extensions/
       disk_map/hidden_files later).

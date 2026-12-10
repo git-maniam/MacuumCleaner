@@ -67,4 +67,4 @@ Safety rules from SPEC §4.3 to preserve in any implementation: skip list checke
 1. (done) mc_remove hardened. Possible follow-up: canonical-form skip-list matching in `SkipList::contains` itself (macOS /var vs /private/var) for CLI/other callers.
 2. (done) Safari format verified; confirm speedup `<root>/system/` convention.
 3. SwiftUI shell: consume `maccumcleaner-ffi` (static lib + `include/maccumcleaner.h`).
-4. Your decisions (SPEC §6/§7): product name, bundle id, v0.1 scope, signing/notarization, license choice.
+4. Your decisions (SPEC §6/§7), walking through step by step: (1) bundle id = DECIDED `io.github.git-maniam.maccumcleaner`; (2) product name + v0.1 scope; (3) license choice; (4) code signing/notarization (needs Apple Developer account). Code still uses `MaccumCleaner` for the app-support dir (skip_list::default_path) — align with bundle id when the name is final.
