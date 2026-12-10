@@ -11,14 +11,14 @@ struct MacuumCleanerApp: App {
 }
 
 enum Section: String, CaseIterable, Identifiable {
-    case overview = "Overview", cleanup = "Cleanup", uninstaller = "Uninstaller"
+    case overview = "Home", cleanup = "Cleanup", uninstaller = "Uninstaller"
     case biggest = "Biggest Files", duplicates = "Duplicates"
     case speedup = "Speedup", extensions = "Browser Extensions"
     case diskMap = "Disk Map", hidden = "Hidden Files"
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .overview: "gauge"
+        case .overview: "square.grid.2x2.fill"
         case .cleanup: "sparkles"
         case .uninstaller: "trash.square"
         case .biggest: "doc.badge.ellipsis"
@@ -33,6 +33,7 @@ enum Section: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @State private var selection: Section? = .overview
+    @State private var zoomAnchor: UnitPoint = .center
     // Owned here so scans and results survive switching tabs.
     @StateObject private var cleanupModel = ScanModel(scannerIDs: [
         "cleanup.caches", "cleanup.logs",
@@ -49,7 +50,7 @@ struct ContentView: View {
     @StateObject private var duplicatesModel = ScanModel(scannerIDs: ["duplicates"], preselectSafe: false)
 
     private let groups: [(String, [Section])] = [
-        ("Dashboard", [.overview]),
+        ("", [.overview]),
         ("Maintain", [.cleanup, .uninstaller, .duplicates, .biggest, .hidden, .extensions, .speedup, .diskMap]),
     ]
 
@@ -73,7 +74,25 @@ struct ContentView: View {
         } detail: {
             VStack(spacing: 0) {
                 if fda.showBanner { FDABanner(model: fda).padding([.top, .horizontal], 16) }
-                detailContent
+                ZStack {
+                    detailContent
+                        .id(selection ?? .overview)
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.86, anchor: zoomAnchor).combined(with: .opacity),
+                            removal: .opacity))
+                }
+                .animation(.spring(response: 0.45, dampingFraction: 0.86), value: selection)
+            }
+            .toolbar {
+                if (selection ?? .overview) != .overview {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            zoomAnchor = .center
+                            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { selection = .overview }
+                        } label: { Label("Home", systemImage: "square.grid.2x2") }
+                        .help("Back to Home")
+                    }
+                }
             }
         }
         .task { await fda.refresh() }
@@ -84,7 +103,11 @@ struct ContentView: View {
 
     @ViewBuilder private var detailContent: some View {
         switch selection ?? .overview {
-        case .overview: OverviewView()
+        case .overview:
+            BentoHome(selection: $selection, zoomAnchor: $zoomAnchor,
+                      cleanup: cleanupModel, duplicates: duplicatesModel, biggest: biggestModel,
+                      hidden: hiddenModel, extensions: extensionsModel, uninstaller: uninstaller,
+                      trash: trash, diskMap: diskMapModel, speedup: speedupModel)
         case .cleanup: CleanupView(model: cleanupModel, trash: trash)
         case .uninstaller: UninstallerView(model: uninstaller, trash: trash)
         case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: true, trash: trash)
