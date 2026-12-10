@@ -138,6 +138,18 @@ enum Core {
         }.value
     }
 
+    /// One admin prompt to permanently delete protected items already in the Trash.
+    static func deleteTrashAdmin(paths: [String]) async throws -> RemoveResult {
+        try await Task.detached(priority: .userInitiated) {
+            struct In: Encodable { let path: String }
+            let json = try JSONEncoder().encode(paths.map { In(path: $0) })
+            guard let s = String(data: json, encoding: .utf8) else {
+                throw FFIError(message: "encoding failed")
+            }
+            return try decode(RemoveResult.self, try take(mc_delete_trash_admin(s, root)))
+        }.value
+    }
+
     static func loginItems() async throws -> [LoginItem] {
         try await Task.detached(priority: .userInitiated) {
             try decode([LoginItem].self, try take(mc_login_items(root)))

@@ -16,6 +16,8 @@ final class ScanModel: ObservableObject {
     private var currentHandle: UInt64?
     private var cancelRequested = false
     /// Keyword filter (all words must match path, name or reason) and sort order.
+    /// Trash items macOS wouldn't let us delete normally; offered an admin delete.
+    @Published var adminTrashPaths: [String] = []
     @Published var query = ""
     @Published var sortKey: SortKey = .size
     @Published var ascending = false
@@ -121,16 +123,32 @@ final class ScanModel: ObservableObject {
         if cancelRequested { message = "Scan cancelled" }
     }
 
+    func deleteProtectedTrash() async {
+        let paths = adminTrashPaths
+        adminTrashPaths = []
+        do {
+            let r = try await Core.deleteTrashAdmin(paths: paths)
+            await scan()
+            message = "Emptied \(r.removed.count) protected item(s) from the Trash"
+                + (r.skipped.isEmpty ? "" : "; \(r.skipped.count) could not be removed")
+        } catch { self.error = error.localizedDescription }
+    }
+
     /// Must only be invoked from the confirmation dialog's action.
     func removeSelected() async {
         let toRemove = selectedItems
         guard !toRemove.isEmpty else { return }
         do {
             let r = try await Core.remove(toRemove)
-            let msg = "Moved \(r.removed.count) item(s) to Trash, freed \(formatBytes(r.freed_bytes))"
+            let trashOnly = toRemove.allSatisfy { $0.path.contains("/.Trash/") }
+            let protectedTrash = r.skipped.filter { $0.contains("/.Trash/") && FileManager.default.fileExists(atPath: $0) }
+            let verb = trashOnly ? "Deleted" : "Moved"
+            let msg = trashOnly ? "Emptied \(r.removed.count) item(s) from the Trash, freed \(formatBytes(r.freed_bytes))"
+                : "\(verb) \(r.removed.count) item(s), freed \(formatBytes(r.freed_bytes))"
                 + (r.skipped.isEmpty ? "" : "; skipped \(r.skipped.count)")
             await scan()
             message = msg
+            adminTrashPaths = protectedTrash
         } catch {
             self.error = error.localizedDescription
         }
@@ -187,6 +205,10 @@ struct ScanResultList: View {
     var grouped = false
     @State private var confirming = false
     private var scannedOnce: Bool { model.hasScanned }
+    private var trashOnlySelection: Bool {
+        let sel = model.selectedItems
+        return !sel.isEmpty && sel.allSatisfy { $0.path.contains("/.Trash/") }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -208,7 +230,8 @@ struct ScanResultList: View {
                 if removable && !model.items.isEmpty {
                     Pill(text: "\(model.selectedItems.count) selected · \(formatBytes(model.selectedBytes))", color: section.color)
                     Button(role: .destructive) { confirming = true } label: {
-                        Label("Move to Trash…", systemImage: "trash")
+                        Label(trashOnlySelection ? "Empty Trash Now…" : "Move to Trash…",
+                              systemImage: trashOnlySelection ? "trash.slash" : "trash")
                     }
                     .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
                     .disabled(model.selected.isEmpty || model.scanning)
@@ -279,10 +302,22 @@ struct ScanResultList: View {
             }
         }
         .confirmationDialog(
-            "Move \(model.selectedItems.count) item(s) to Trash?",
+            "\(model.adminTrashPaths.count) protected item(s) in the Trash",
+            isPresented: Binding(get: { !model.adminTrashPaths.isEmpty }, set: { if !$0 { model.adminTrashPaths = [] } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete as administrator", role: .destructive) { Task { await model.deleteProtectedTrash() } }
+            Button("Keep them", role: .cancel) { model.adminTrashPaths = [] }
+        } message: {
+            Text("macOS owns these items, so your password is needed once to delete them permanently.")
+        }
+        .confirmationDialog(
+            trashOnlySelection ? "Permanently delete \(model.selectedItems.count) item(s) from the Trash?"
+                               : "Move \(model.selectedItems.count) item(s) to Trash?",
             isPresented: $confirming, titleVisibility: .visible
         ) {
-            Button("Move to Trash (\(formatBytes(model.selectedBytes)))", role: .destructive) {
+            Button(trashOnlySelection ? "Empty Trash Now (\(formatBytes(model.selectedBytes)))"
+                                      : "Move to Trash (\(formatBytes(model.selectedBytes)))", role: .destructive) {
                 Task { await model.removeSelected() }
             }
             Button("Cancel", role: .cancel) {}

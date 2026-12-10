@@ -78,6 +78,9 @@ char *mc_remove_app_admin(const char *bundle_path, const char *leftovers_json, c
 /* Batch: moves all listed .app bundles with ONE admin prompt. apps_json = [{"bundle_path":...,"leftovers":[ScanItem...]}] */
 char *mc_remove_apps_admin(const char *apps_json, const char *root);
 
+/* Permanently deletes items already inside <root>/.Trash with one admin prompt. items_json = [ScanItem...] */
+char *mc_delete_trash_admin(const char *items_json, const char *root);
+
 #ifdef __cplusplus
 }
 #endif

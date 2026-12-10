@@ -283,7 +283,7 @@ fn remove_validated(
     let trash_dir = canon_root.join(".Trash");
     let (in_trash, others): (Vec<ScanItem>, Vec<ScanItem>) =
         items.into_iter().partition(|i| i.path.starts_with(&trash_dir));
-    let run = |its: Vec<ScanItem>, to_trash: bool| -> Result<macuumcleaner_core::RemoveReport, String> {
+    let run = |its: Vec<ScanItem>, to_trash: bool, lenient: bool| -> Result<macuumcleaner_core::RemoveReport, String> {
         if its.is_empty() {
             return Ok(macuumcleaner_core::RemoveReport { removed: vec![], skipped: vec![], freed_bytes: 0 });
         }
@@ -291,8 +291,9 @@ fn remove_validated(
         if lenient { remover.remove_lenient(&its, &opts) } else { remover.remove(&its, &opts) }
             .map_err(|e| e.to_string())
     };
-    let mut rep = run(others, move_to_trash)?;
-    let rep2 = run(in_trash, false)?;
+    let mut rep = run(others, move_to_trash, lenient)?;
+    // Protected Trash items are reported as skipped so the UI can offer an admin delete.
+    let rep2 = run(in_trash, false, true)?;
     rep.removed.extend(rep2.removed);
     rep.skipped.extend(rep2.skipped);
     rep.freed_bytes += rep2.freed_bytes;
@@ -567,6 +568,72 @@ pub unsafe extern "C" fn mc_remove_app_admin(
         let apps = serde_json::json!([{ "bundle_path": arg(bundle_path, "bundle_path")?, "leftovers": left }]);
         remove_apps_admin_impl(&apps.to_string(), arg(root, "root")?, std::path::Path::new("/Applications"))
     })
+}
+
+/// Permanently delete items that are already inside `<root>/.Trash` using ONE
+/// administrator prompt (for root-owned leftovers a normal delete can't remove).
+fn delete_trash_admin_impl(items_json: &str, root: &str) -> Result<String, String> {
+    let parsed: Vec<InItem> =
+        serde_json::from_str(items_json).map_err(|e| format!("invalid items_json: {e}"))?;
+    if parsed.is_empty() || parsed.len() > 500 {
+        return Err("expected between 1 and 500 items".to_string());
+    }
+    let ctx = context(root);
+    let canon_root = std::fs::canonicalize(&ctx.root).map_err(|e| format!("invalid root: {e}"))?;
+    let trash = canon_root.join(".Trash");
+    let mut targets: Vec<PathBuf> = Vec::new();
+    for i in parsed {
+        let p = validate_path(&canon_root, &i.path)?;
+        if p == trash || !p.starts_with(&trash) {
+            return Err(format!("not inside the Trash: {}", p.display()));
+        }
+        if p.symlink_metadata().is_ok() {
+            targets.push(p);
+        }
+    }
+    if targets.is_empty() {
+        return Ok(to_json(&RemoveDto { removed: vec![], skipped: vec![], freed_bytes: 0 }));
+    }
+    let sizes: u64 = targets.iter().map(|p| macuumcleaner_core::fsutil::dir_size(p)).sum();
+    let cmd = targets
+        .iter()
+        .map(|p| {
+            let q = sh_quote(&p.to_string_lossy());
+            format!("/usr/bin/chflags -R nouchg,noschg {q}; /bin/rm -rf {q}")
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    let script = format!(
+        "do shell script \"{}\" with administrator privileges with prompt \"MacuumCleaner needs permission to empty protected items from the Trash.\"",
+        as_escape(&cmd)
+    );
+    let out = std::process::Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .output()
+        .map_err(|e| format!("cannot ask for administrator permission: {e}"))?;
+    let mut removed = Vec::new();
+    let mut skipped = Vec::new();
+    for p in targets {
+        let s = p.to_string_lossy().into_owned();
+        if p.symlink_metadata().is_err() { removed.push(s) } else { skipped.push(s) }
+    }
+    if removed.is_empty() && !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(if err.contains("-128") {
+            "administrator permission was cancelled".to_string()
+        } else {
+            format!("administrator delete failed: {}", err.trim())
+        });
+    }
+    Ok(to_json(&RemoveDto { removed, skipped, freed_bytes: sizes }))
+}
+
+/// # Safety
+/// Pointers must be null or valid NUL-terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn mc_delete_trash_admin(items_json: *const c_char, root: *const c_char) -> *mut c_char {
+    guard(|| delete_trash_admin_impl(arg(items_json, "items_json")?, arg(root, "root")?))
 }
 
 /// # Safety
@@ -1053,6 +1120,22 @@ mod tests {
         assert!(!old.exists());
         // not re-trashed under a new name
         assert_eq!(std::fs::read_dir(root.join(".Trash")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn admin_trash_delete_rejects_paths_outside_trash() {
+        let td = tempfile::tempdir().unwrap();
+        let root = td.path();
+        std::fs::create_dir_all(root.join(".Trash")).unwrap();
+        let outside = root.join("doc.txt");
+        std::fs::write(&outside, "x").unwrap();
+        let rc = c(root.to_str().unwrap());
+        for bad in [outside.clone(), root.join(".Trash")] {
+            let json = serde_json::json!([{ "path": bad }]).to_string();
+            let v = take(unsafe { mc_delete_trash_admin(c(&json).as_ptr(), rc.as_ptr()) });
+            assert!(v["error"].is_string(), "{v}");
+        }
+        assert!(outside.exists());
     }
 
     #[test]
