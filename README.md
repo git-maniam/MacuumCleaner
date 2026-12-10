@@ -7,10 +7,17 @@ A free, open-source macOS maintenance app: a vacuum cleaner for your Mac. Rust c
 ## Install
 
 ```bash
-brew install --cask git-maniam/macuumcleaner/macuumcleaner
+brew tap git-maniam/macuumcleaner
+brew trust git-maniam/macuumcleaner      # newer Homebrew asks you to trust third-party taps
+brew install --cask macuumcleaner
 ```
 
-Or download the signed, notarized DMG from the [latest release](https://github.com/git-maniam/MacuumCleaner/releases/latest). Requires macOS 13 or later.
+Or in one line: `brew install --cask git-maniam/macuumcleaner/macuumcleaner`.
+
+- Installs to `/Applications` (asks for your password). To avoid that: `brew install --cask --appdir=$HOME/Applications macuumcleaner`.
+- Update: `brew upgrade --cask macuumcleaner`. Remove: `brew uninstall --cask macuumcleaner`.
+- No Homebrew? Download the signed, notarized DMG from the [latest release](https://github.com/git-maniam/MacuumCleaner/releases/latest), open it and drag the app to Applications.
+- Requires macOS 13 or later. On first launch, grant Full Disk Access (System Settings → Privacy & Security) so scans see everything.
 
 ## Features
 
