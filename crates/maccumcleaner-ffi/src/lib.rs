@@ -159,6 +159,26 @@ fn guard(f: impl FnOnce() -> Result<String, String>) -> *mut c_char {
     into_c(s)
 }
 
+/// Accept only absolute, `..`-free paths that resolve (after canonicalizing the
+/// parent, so symlinked directories can't escape) to a strict descendant of
+/// `canon_root`. Returns the path with its parent canonicalized.
+fn validate_path(canon_root: &std::path::Path, raw: &str) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let p = PathBuf::from(raw);
+    if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
+        return Err(format!("rejected path (must be absolute, no . or ..): {raw}"));
+    }
+    let name = p.file_name().ok_or_else(|| format!("rejected path: {raw}"))?;
+    let parent = p.parent().ok_or_else(|| format!("rejected path: {raw}"))?;
+    let resolved = std::fs::canonicalize(parent)
+        .map_err(|e| format!("rejected path {raw}: {e}"))?
+        .join(name);
+    if resolved == canon_root || !resolved.starts_with(canon_root) {
+        return Err(format!("rejected path outside root: {raw}"));
+    }
+    Ok(resolved)
+}
+
 fn context(root: &str) -> ScanContext {
     let mut ctx = ScanContext::new(root);
     if let Ok(sl) = SkipList::load(&SkipList::default_path(ctx.root.as_path())) {
@@ -216,10 +236,16 @@ pub unsafe extern "C" fn mc_remove(
         let parsed: Vec<InItem> =
             serde_json::from_str(json).map_err(|e| format!("invalid items_json: {e}"))?;
         let ctx = context(root);
-        let items: Vec<ScanItem> = parsed
+        let canon_root = std::fs::canonicalize(&ctx.root)
+            .map_err(|e| format!("invalid root: {e}"))?;
+        let mut paths = Vec::with_capacity(parsed.len());
+        for i in parsed {
+            paths.push(validate_path(&canon_root, &i.path)?);
+        }
+        let items: Vec<ScanItem> = paths
             .into_iter()
-            .map(|i| ScanItem {
-                path: PathBuf::from(i.path),
+            .map(|path| ScanItem {
+                path,
                 size_bytes: 0,
                 kind: ItemKind::Leftover,
                 modified_at: UNIX_EPOCH,
@@ -227,7 +253,15 @@ pub unsafe extern "C" fn mc_remove(
                 safe_to_remove: false,
             })
             .collect();
-        let remover = FsRemover::new(ctx.skip_list, ctx.root.join(".Trash"));
+        // Skip-list entries may be non-canonical (e.g. /var vs /private/var);
+        // check both forms so canonicalized item paths can't bypass them.
+        let mut skip = ctx.skip_list.clone();
+        for p in ctx.skip_list.paths() {
+            if let Ok(c) = std::fs::canonicalize(p) {
+                let _ = skip.add(c);
+            }
+        }
+        let remover = FsRemover::new(skip, canon_root.join(".Trash"));
         let rep = remover
             .remove(&items, &RemoveOptions { move_to_trash })
             .map_err(|e| e.to_string())?;
@@ -335,5 +369,29 @@ mod tests {
         assert_eq!(v["removed"].as_array().unwrap().len(), 1, "{v}");
         assert!(!a.exists());
         assert!(root.join(".Trash/a.txt").exists());
+    }
+
+    #[test]
+    fn remove_rejects_unsafe_paths() {
+        let td = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = td.path();
+        let victim = outside.path().join("victim.txt");
+        std::fs::write(&victim, "x").unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+        let rc = c(root.to_str().unwrap());
+        for bad in [
+            victim.to_string_lossy().into_owned(),
+            link.join("victim.txt").to_string_lossy().into_owned(),
+            format!("{}/../x", root.display()),
+            "relative.txt".to_string(),
+            root.to_string_lossy().into_owned(),
+        ] {
+            let j = serde_json::json!([{ "path": bad }]).to_string();
+            let v = take(unsafe { mc_remove(c(&j).as_ptr(), rc.as_ptr(), false) });
+            assert!(v["error"].is_string(), "{bad}: {v}");
+        }
+        assert!(victim.exists());
     }
 }
