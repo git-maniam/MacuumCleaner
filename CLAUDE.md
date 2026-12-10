@@ -63,8 +63,11 @@ Safety rules from SPEC §4.3 to preserve in any implementation: skip list checke
 | hidden_files | hidden_files.rs | DONE. `HiddenOrphansScanner` id "hidden_files"; broad allowlist; always safe_to_remove=false |
 | CLI wiring | cli main.rs | DONE. Global `--root` (default $HOME); subcommands overview, cleanup [--only], duplicates, biggest, disk-map, login-items, extensions, leftovers, hidden, list-apps; every command honors the skip list; opt-in `cleanup --remove` / `duplicates --remove` (`--yes`, `--include-unsafe`, `--permanent`; default move-to-Trash; tests in cli/tests/remove.rs) |
 
+### UI review findings (from screenshots of every tab)
+Fixed: usage-ring red blob; scans lost on tab switch (models now owned by ContentView); blank list while scanning (now a progress message); duplicate-looking "Cache" rows (now "parent › name"); sparse files over-reported (Docker.raw showed 494 GB: `fsutil::size_on_disk` = min(len, blocks*512)); GB vs MB wording.
+Open: (a) first scan triggers macOS "access data from other apps" prompt that BLOCKS scans until the user clicks Allow — add an in-app Full Disk Access onboarding banner (permissions module has `ensure_full_disk_access`); (b) Uninstaller tab is a placeholder over updater leftovers — needs FFI `mc_list_apps`/`mc_leftovers` + app list UI; (c) Duplicates/Biggest scan the whole home with no progress/cancel; (d) Cleanup default-selects 140 items (7+ GB) — consider grouping per app/category with collapsible sections; (e) build/ app signed but not re-notarized after UI changes.
+
 ### Next
-1. Launch `build/MacuumCleaner.app` and eyeball the UI; grant Full Disk Access; fix UX bugs.
-2. Add uninstaller to FFI (list apps + leftovers) and wire the Uninstaller view.
-3. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.
-4. Before public release: trademark/App Store name check, icon, DMG packaging, privacy stance (SPEC §6).
+1. Items (a)-(e) above.
+2. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.
+3. Before public release: trademark/App Store name check, icon, DMG packaging, privacy stance (SPEC §6), re-notarize.

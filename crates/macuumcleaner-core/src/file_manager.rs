@@ -28,7 +28,11 @@ impl Default for BiggestFilesScanner {
 }
 
 fn make_item(path: PathBuf, size: u64, modified: SystemTime) -> ScanItem {
-    let mb = size as f64 / 1_000_000.0;
+    let human = if size >= 1_000_000_000 {
+        format!("{:.1} GB", size as f64 / 1e9)
+    } else {
+        format!("{:.1} MB", size as f64 / 1e6)
+    };
     let age = SystemTime::now()
         .duration_since(modified)
         .map(|d| format!("{} days ago", d.as_secs() / 86_400))
@@ -38,7 +42,7 @@ fn make_item(path: PathBuf, size: u64, modified: SystemTime) -> ScanItem {
         size_bytes: size,
         kind: ItemKind::LargeFile,
         modified_at: modified,
-        reason: format!("Large file ({mb:.1} MB), last modified {age}"),
+        reason: format!("Large file ({human} on disk), last modified {age}"),
         safe_to_remove: false,
     }
 }
@@ -74,7 +78,7 @@ impl BiggestFilesScanner {
                 continue;
             }
             let Ok(meta) = entry.metadata() else { continue };
-            let size = meta.len();
+            let size = crate::fsutil::size_on_disk(&meta);
             if size < min {
                 continue;
             }

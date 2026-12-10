@@ -7,6 +7,7 @@ final class ScanModel: ObservableObject {
     @Published var items: [ScanItem] = []
     @Published var selected: Set<String> = []
     @Published var scanning = false
+    @Published var hasScanned = false
     @Published var message: String?
     @Published var error: String?
 
@@ -17,7 +18,7 @@ final class ScanModel: ObservableObject {
 
     func scan() async {
         scanning = true; error = nil; message = nil
-        defer { scanning = false }
+        defer { scanning = false; hasScanned = true }
         var all: [ScanItem] = []
         var errors: [String] = []
         for id in scannerIDs {
@@ -51,13 +52,12 @@ struct ScanResultList: View {
     let removable: Bool
     let section: Section
     @State private var confirming = false
-    @State private var scannedOnce = false
+    private var scannedOnce: Bool { model.hasScanned }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 Button {
-                    scannedOnce = true
                     Task { await model.scan() }
                 } label: {
                     Label(model.scanning ? "Scanning…" : (scannedOnce ? "Rescan" : "Scan"),
@@ -83,7 +83,14 @@ struct ScanResultList: View {
             if let m = model.message {
                 Label(m, systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.callout)
             }
-            if model.items.isEmpty && !model.scanning {
+            if model.items.isEmpty && model.scanning {
+                VStack(spacing: 14) {
+                    ProgressView().controlSize(.large)
+                    Text("Scanning your Mac…").font(.headline)
+                    Text("This can take a few minutes for large folders. You can switch tabs; the scan keeps running.")
+                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(40)
+            } else if model.items.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: scannedOnce ? "checkmark.circle.fill" : section.icon)
                         .font(.system(size: 48)).foregroundStyle(scannedOnce ? .green : section.color.opacity(0.7))
@@ -106,7 +113,7 @@ struct ScanResultList: View {
                                                       startPoint: .topLeading, endPoint: .bottomTrailing),
                                  size: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text((item.path as NSString).lastPathComponent).font(.body.weight(.medium)).lineLimit(1)
+                            Text(displayName(item.path)).font(.body.weight(.medium)).lineLimit(1)
                             Text(item.path).font(.caption2).foregroundStyle(.tertiary)
                                 .lineLimit(1).truncationMode(.middle)
                             Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -139,10 +146,7 @@ struct ScanResultList: View {
 }
 
 struct CleanupView: View {
-    @StateObject private var model = ScanModel(scannerIDs: [
-        "cleanup.caches", "cleanup.logs", "cleanup.trash",
-        "cleanup.updater_leftovers", "cleanup.unused_languages",
-    ])
+    @ObservedObject var model: ScanModel
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HeaderBanner(section: .cleanup, subtitle: "Caches, logs, Trash, updater leftovers and unused languages")
@@ -154,11 +158,11 @@ struct CleanupView: View {
 struct ListScanView: View {
     let section: Section
     let removable: Bool
-    @StateObject private var model: ScanModel
+    @ObservedObject var model: ScanModel
 
-    init(section: Section, scannerIDs: [String], removable: Bool) {
+    init(section: Section, model: ScanModel, removable: Bool) {
         self.section = section; self.removable = removable
-        _model = StateObject(wrappedValue: ScanModel(scannerIDs: scannerIDs))
+        self.model = model
     }
 
     var body: some View {
@@ -167,4 +171,13 @@ struct ListScanView: View {
             ScanResultList(model: model, removable: removable, section: section)
         }.padding(24)
     }
+}
+
+/// "Parent › name" so rows like many different "Cache" folders are distinguishable.
+func displayName(_ path: String) -> String {
+    let url = URL(fileURLWithPath: path)
+    let name = url.lastPathComponent
+    let parent = url.deletingLastPathComponent().lastPathComponent
+    if parent.isEmpty || parent == "/" || parent == NSUserName() { return name }
+    return "\(parent) › \(name)"
 }

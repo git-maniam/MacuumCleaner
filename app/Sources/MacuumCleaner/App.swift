@@ -32,6 +32,14 @@ enum Section: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @State private var selection: Section? = .overview
+    // Owned here so scans and results survive switching tabs.
+    @StateObject private var cleanupModel = ScanModel(scannerIDs: [
+        "cleanup.caches", "cleanup.logs", "cleanup.trash",
+        "cleanup.updater_leftovers", "cleanup.unused_languages",
+    ])
+    @StateObject private var uninstallerModel = ScanModel(scannerIDs: ["cleanup.updater_leftovers"])
+    @StateObject private var biggestModel = ScanModel(scannerIDs: ["file_manager.biggest_files"])
+    @StateObject private var duplicatesModel = ScanModel(scannerIDs: ["duplicates"])
 
     private let groups: [(String, [Section])] = [
         ("Dashboard", [.overview]),
@@ -59,13 +67,10 @@ struct ContentView: View {
         } detail: {
             switch selection ?? .overview {
             case .overview: OverviewView()
-            case .cleanup: CleanupView()
-            case .uninstaller: ListScanView(section: .uninstaller, scannerIDs: ["cleanup.updater_leftovers"],
-                                            removable: false)
-            case .biggest: ListScanView(section: .biggest, scannerIDs: ["file_manager.biggest_files"],
-                                        removable: false)
-            case .duplicates: ListScanView(section: .duplicates, scannerIDs: ["duplicates"],
-                                           removable: true)
+            case .cleanup: CleanupView(model: cleanupModel)
+            case .uninstaller: ListScanView(section: .uninstaller, model: uninstallerModel, removable: false)
+            case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: false)
+            case .duplicates: ListScanView(section: .duplicates, model: duplicatesModel, removable: true)
             case let s: ComingSoonView(section: s)
             }
         }

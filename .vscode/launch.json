@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MacuumCleaner}/app",
+            "name": "Debug MacuumCleaner (app)",
+            "target": "MacuumCleaner",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug MacuumCleaner (app)"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MacuumCleaner}/app",
+            "name": "Release MacuumCleaner (app)",
+            "target": "MacuumCleaner",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release MacuumCleaner (app)"
+        }
+    ]
+}

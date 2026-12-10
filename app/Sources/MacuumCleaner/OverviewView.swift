@@ -7,7 +7,9 @@ struct UsageRing: View {
             Circle().stroke(.quaternary, lineWidth: 18)
             Circle()
                 .trim(from: 0, to: max(0.001, min(fraction, 1)))
-                .stroke(AngularGradient(colors: [.green, .yellow, .orange, .red], center: .center),
+                .stroke(AngularGradient(colors: fraction > 0.85 ? [.green, .orange, .red] : [.green, .yellow, .orange],
+                                        center: .center, startAngle: .degrees(0),
+                                        endAngle: .degrees(max(1, 360 * min(fraction, 1)))),
                         style: StrokeStyle(lineWidth: 18, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
