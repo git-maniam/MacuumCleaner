@@ -10,4 +10,4 @@ members = [
 version = "0.1.0"
 edition = "2021"
 authors = ["MacuumCleaner"]
-license = "UNLICENSED" # pick a real license before any release
+license = "MIT"

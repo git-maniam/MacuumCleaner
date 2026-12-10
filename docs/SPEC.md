@@ -205,7 +205,8 @@ pub trait Remover {
 - [x] UI shell: native SwiftUI over Rust core (decided).
 - [x] Bundle id (working): `io.github.git-maniam.macuumcleaner` (no owned domain; derived from GitHub user). Matches the final product name; must not change after the first signed release; always finalize before first signed release.
 - [x] Product name: **MacuumCleaner** (decided). Trademark/App Store name clash check still to do before release.
-- [ ] Icon, pricing/licensing model.
+- [x] Source license: MIT (`LICENSE` in repo root). Note: MIT lets anyone fork and strip the trial/paid gating in `licensing`, so any paid tier should rely on convenience/support/signed builds, not on code secrecy.
+- [ ] Icon, pricing model.
 - [ ] Which categories ship in v0.1 vs. later (suggest: overview, cleanup,
       uninstaller, biggest_files, duplicates first; speedup/browser_extensions/
       disk_map/hidden_files later).
