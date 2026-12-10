@@ -16,8 +16,9 @@ let package = Package(
             dependencies: ["CMacuumFFI"],
             path: "Sources/MacuumCleaner",
             linkerSettings: [
-                .unsafeFlags(["-L", rustLibDir]),
-                .linkedLibrary("macuumcleaner_ffi"),
+                // Link the static archive by full path: `-lname` would prefer the
+                // cdylib next to it, which can't load into the signed app.
+                .unsafeFlags([rustLibDir + "/libmacuumcleaner_ffi.a"]),
                 .linkedFramework("CoreFoundation"),
                 .linkedFramework("Security"),
                 .linkedLibrary("iconv"),
