@@ -178,13 +178,11 @@ pub trait Remover {
 - **Full Disk Access** status is an always-visible card at the bottom of the sidebar:
   green "On" when granted; orange "Off" with Open Settings when not. It re-checks
   when the app becomes active.
-- **Base UI** = git tag `base-ui` (plain sidebar plus a dashboard). **Bento UI** (branch
-  `ui/bento`) replaces the dashboard with a home screen of live, clickable tiles: disk
-  ring, cleanup estimate, Trash, live memory sparkline, disk-map thumbnail, apps,
-  duplicates, biggest files, hidden files, extensions, and login items. Its layout is
-  4 equal columns sized to the window, capped and centred on wide screens, with text
-  scaled to tile size. Clicking a tile zooms into that tab. UI experiments live on
-  `ui/*` branches until one is chosen.
+- **Home screen (Bento)** is the standard UI: live, clickable tiles for disk ring, cleanup
+  estimate, Trash, live memory sparkline, disk-map thumbnail, apps, duplicates, biggest
+  files, hidden files, extensions, and login items. Layout is 4 equal columns sized to the
+  window, capped and centred on wide screens, with text scaled to tile size. Clicking a
+  tile zooms into that tab. The earlier plain-dashboard UI was retired.
 - **Distribution:** direct (Developer ID, notarized, DMG or GitHub release). The Mac App
   Store is not targeted: its mandatory sandbox prevents Full Disk Access cleaning
   and uninstalling other apps. Notarize once, at the end, when all features are done.
@@ -275,4 +273,4 @@ pub trait Remover {
 - [x] Code-signing & notarization pipeline: `scripts/release.sh [--notarize]`
       (Developer ID, hardened runtime, notarytool profile `macuum-notary`). Final
       notarization is deferred until all features are done.
-- [ ] Choose the final UI (Base vs. Bento or another `ui/*` experiment).
+- [x] Final UI chosen: Bento.

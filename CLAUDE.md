@@ -73,11 +73,11 @@ Keyword search + sort (size/path) implemented on all list tabs (`SearchSortBar`,
 
 Coming-soon tabs now built (compiled + launch only; NOT yet clicked through): Hidden Files, Browser Extensions (list-only, no removal), Speedup (login items + memory; FFI `mc_login_items`/`mc_memory_stats`), Disk Map (treemap; FFI `mc_disk_map`, 50 children/node cap + "Other"). Duplicates now start unticked with "Select all extras".
 
-**Base UI:** git tag `base-ui` (commit af99469) = the current SwiftUI UI. When the user says "roll back to Base UI", restore `app/` from that tag (`git checkout base-ui -- app/` on the experiment branch, or switch back to `feature/core-modules`). UI experiments go on branch `ui/creative` (one branch per experiment), never on `feature/core-modules` until the user picks one.
+**UI:** Bento is the standard UI on `main`. The old Base UI (tag `base-ui`, branch `feature/core-modules`) was removed; it remains in git history.
 
-**Session end (2026-12-10):** all module tabs built and user-tested (Uninstaller incl. admin + batch, Trash button, Hidden Files, FDA card). Bento UI on `ui/bento` approved as "good"; not yet merged into feature/core-modules. SPEC §4.5/§4.6 document removal/Trash/admin rules and the UI. Pushed `feature/core-modules`, `ui/bento` and tag `base-ui` to origin.
+**Session end (2026-12-10):** all module tabs built and user-tested (Uninstaller incl. admin + batch, Trash button, Hidden Files, FDA card). Bento UI approved and merged to `main`. SPEC §4.5/§4.6 document removal/Trash/admin rules and the UI.
 
 ### Next
-1. Decide final UI (merge ui/bento or try another concept); click through Speedup, Disk Map and Browser Extensions tabs.
+1. Click through Speedup, Disk Map and Browser Extensions tabs.
 2. v0.1 scope: suggested = overview, cleanup, uninstaller, biggest files, duplicates (others "Coming soon") — awaiting user OK.
 3. Before public release: trademark/App Store name check, icon, DMG packaging, privacy stance (SPEC §6), re-notarize.
