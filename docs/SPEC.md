@@ -140,9 +140,11 @@ pub trait Remover {
    descending (default: size, largest first) so users can go after the largest
    items first. Uninstaller also offers name. Grouped views (Cleanup) sort rows
    within groups and sort app sub-groups by the same key.
-4. Search and sort are UI-layer concerns over the scan results; they never
+4. **Duplicates start with nothing ticked.** A one-click "Select all extras"
+   ticks every non-keeper copy (respecting the active keyword); "Clear" unticks all.
+5. Search and sort are UI-layer concerns over the scan results; they never
    change what the scanners find or the safety rules in 4.3.
-5. Removal remains opt-in: Biggest Files items are never pre-selected
+6. Removal remains opt-in: Biggest Files items are never pre-selected
    (`safe_to_remove=false`) but can now be moved to Trash after confirmation.
 
 ## 5. Module specs (v0.1 depth — flesh out before implementing)

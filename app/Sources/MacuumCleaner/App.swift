@@ -41,7 +41,7 @@ struct ContentView: View {
     @StateObject private var uninstaller = UninstallerModel()
     @StateObject private var fda = FDAModel()
     @StateObject private var biggestModel = ScanModel(scannerIDs: ["file_manager.biggest_files"])
-    @StateObject private var duplicatesModel = ScanModel(scannerIDs: ["duplicates"])
+    @StateObject private var duplicatesModel = ScanModel(scannerIDs: ["duplicates"], preselectSafe: false)
 
     private let groups: [(String, [Section])] = [
         ("Dashboard", [.overview]),

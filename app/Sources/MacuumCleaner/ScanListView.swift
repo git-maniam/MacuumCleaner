@@ -25,7 +25,19 @@ final class ScanModel: ObservableObject {
         var id: String { rawValue }
     }
 
-    init(scannerIDs: [String]) { self.scannerIDs = scannerIDs }
+    /// When false (Duplicates) nothing is ticked after a scan; the user opts in.
+    let preselectSafe: Bool
+
+    init(scannerIDs: [String], preselectSafe: Bool = true) {
+        self.scannerIDs = scannerIDs
+        self.preselectSafe = preselectSafe
+    }
+
+    /// Ticks every item the engine marks safe (for Duplicates: the extra copies,
+    /// never the keeper), limited to what the current search shows.
+    func selectAllExtras() {
+        for i in items where i.safe_to_remove && matches(i) { selected.insert(i.path) }
+    }
 
     func matches(_ item: ScanItem) -> Bool {
         let words = query.split(separator: " ").map(String.init)
@@ -104,7 +116,7 @@ final class ScanModel: ObservableObject {
         items = all
         reports = reps
         // Default-check only items the engine flags as safe.
-        selected = Set(all.filter(\.safe_to_remove).map(\.path))
+        selected = preselectSafe ? Set(all.filter(\.safe_to_remove).map(\.path)) : []
         if !errors.isEmpty { error = errors.joined(separator: "\n") }
         if cancelRequested { message = "Scan cancelled" }
     }
@@ -130,6 +142,7 @@ struct SearchSortBar: View {
     @ObservedObject var model: ScanModel
     let tint: Color
     let removable: Bool
+    var showExtras = false
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 6) {
@@ -155,7 +168,11 @@ struct SearchSortBar: View {
                 Text("\(model.visibleItems.count) of \(model.items.count) shown")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if removable && model.isFiltering {
+            if showExtras {
+                Button("Select all extras") { model.selectAllExtras() }
+                Button("Clear") { model.selected.removeAll() }
+            }
+            if removable && model.isFiltering && !showExtras {
                 Button("Select matches") { model.selectVisible(true) }
                 Button("Clear") { model.selectVisible(false) }
             }
@@ -204,7 +221,7 @@ struct ScanResultList: View {
                 Label(m, systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.callout)
             }
             if !model.items.isEmpty {
-                SearchSortBar(model: model, tint: section.color, removable: removable)
+                SearchSortBar(model: model, tint: section.color, removable: removable, showExtras: section == .duplicates)
             }
             if model.items.isEmpty && model.scanning {
                 VStack(spacing: 14) {
