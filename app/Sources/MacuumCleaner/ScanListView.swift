@@ -49,40 +49,79 @@ final class ScanModel: ObservableObject {
 struct ScanResultList: View {
     @ObservedObject var model: ScanModel
     let removable: Bool
+    let section: Section
     @State private var confirming = false
+    @State private var scannedOnce = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button(model.scanning ? "Scanning…" : "Scan") { Task { await model.scan() } }
-                    .disabled(model.scanning)
+            HStack(spacing: 12) {
+                Button {
+                    scannedOnce = true
+                    Task { await model.scan() }
+                } label: {
+                    Label(model.scanning ? "Scanning…" : (scannedOnce ? "Rescan" : "Scan"),
+                          systemImage: model.scanning ? "hourglass" : "magnifyingglass")
+                        .frame(minWidth: 90)
+                }
+                .buttonStyle(.borderedProminent).tint(section.color).controlSize(.large)
+                .disabled(model.scanning)
                 if model.scanning { ProgressView().controlSize(.small) }
                 Spacer()
-                if removable {
-                    Text("\(model.selected.count) selected, \(formatBytes(model.selectedBytes))")
-                        .foregroundStyle(.secondary)
-                    Button("Move to Trash…") { confirming = true }
-                        .disabled(model.selected.isEmpty || model.scanning)
+                if removable && !model.items.isEmpty {
+                    Pill(text: "\(model.selected.count) selected · \(formatBytes(model.selectedBytes))", color: section.color)
+                    Button(role: .destructive) { confirming = true } label: {
+                        Label("Move to Trash…", systemImage: "trash")
+                    }
+                    .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
+                    .disabled(model.selected.isEmpty || model.scanning)
                 }
             }
-            if let e = model.error { Text(e).foregroundStyle(.red).font(.callout) }
-            if let m = model.message { Text(m).foregroundStyle(.green).font(.callout) }
-            List(model.items) { item in
-                HStack(alignment: .top) {
-                    if removable {
-                        Toggle("", isOn: Binding(
-                            get: { model.selected.contains(item.path) },
-                            set: { on in
-                                if on { model.selected.insert(item.path) } else { model.selected.remove(item.path) }
-                            })).labelsHidden()
+            if let e = model.error {
+                Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
+            }
+            if let m = model.message {
+                Label(m, systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.callout)
+            }
+            if model.items.isEmpty && !model.scanning {
+                VStack(spacing: 10) {
+                    Image(systemName: scannedOnce ? "checkmark.circle.fill" : section.icon)
+                        .font(.system(size: 48)).foregroundStyle(scannedOnce ? .green : section.color.opacity(0.7))
+                    Text(scannedOnce ? "Nothing found. You're all clean!" : "Press Scan to get started")
+                        .foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(model.items) { item in
+                    let st = kindStyle(item.kind)
+                    HStack(spacing: 12) {
+                        if removable {
+                            Toggle("", isOn: Binding(
+                                get: { model.selected.contains(item.path) },
+                                set: { on in
+                                    if on { model.selected.insert(item.path) } else { model.selected.remove(item.path) }
+                                })).labelsHidden()
+                        }
+                        IconTile(symbol: st.symbol,
+                                 fill: LinearGradient(colors: [st.color, st.color.opacity(0.6)],
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing),
+                                 size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((item.path as NSString).lastPathComponent).font(.body.weight(.medium)).lineLimit(1)
+                            Text(item.path).font(.caption2).foregroundStyle(.tertiary)
+                                .lineLimit(1).truncationMode(.middle)
+                            Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer()
+                        if removable {
+                            Pill(text: item.safe_to_remove ? "Safe" : "Review", color: item.safe_to_remove ? .green : .orange)
+                        }
+                        Text(formatBytes(item.size)).font(.callout.weight(.semibold)).monospacedDigit()
+                            .frame(minWidth: 70, alignment: .trailing)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.path).lineLimit(1).truncationMode(.middle)
-                        Text(item.reason).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(formatBytes(item.size)).monospacedDigit()
+                    .padding(.vertical, 3)
                 }
+                .scrollContentBackground(.hidden)
+                .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
         .confirmationDialog(
@@ -105,30 +144,27 @@ struct CleanupView: View {
         "cleanup.updater_leftovers", "cleanup.unused_languages",
     ])
     var body: some View {
-        VStack(alignment: .leading) {
-            Text("Cleanup").font(.largeTitle)
-            Text("Caches, logs, Trash, updater leftovers and unused languages.").foregroundStyle(.secondary)
-            ScanResultList(model: model, removable: true)
+        VStack(alignment: .leading, spacing: 16) {
+            HeaderBanner(section: .cleanup, subtitle: "Caches, logs, Trash, updater leftovers and unused languages")
+            ScanResultList(model: model, removable: true, section: .cleanup)
         }.padding(24)
     }
 }
 
 struct ListScanView: View {
-    let title: String
-    let blurb: String
+    let section: Section
     let removable: Bool
     @StateObject private var model: ScanModel
 
-    init(title: String, scannerIDs: [String], blurb: String, removable: Bool) {
-        self.title = title; self.blurb = blurb; self.removable = removable
+    init(section: Section, scannerIDs: [String], removable: Bool) {
+        self.section = section; self.removable = removable
         _model = StateObject(wrappedValue: ScanModel(scannerIDs: scannerIDs))
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(title).font(.largeTitle)
-            Text(blurb).foregroundStyle(.secondary)
-            ScanResultList(model: model, removable: removable)
+        VStack(alignment: .leading, spacing: 16) {
+            HeaderBanner(section: section)
+            ScanResultList(model: model, removable: removable, section: section)
         }.padding(24)
     }
 }

@@ -4,7 +4,7 @@ import SwiftUI
 struct MacuumCleanerApp: App {
     var body: some Scene {
         WindowGroup("MacuumCleaner") {
-            ContentView().frame(minWidth: 820, minHeight: 540)
+            ContentView().frame(minWidth: 900, minHeight: 600)
         }
     }
 }
@@ -33,35 +33,55 @@ enum Section: String, CaseIterable, Identifiable {
 struct ContentView: View {
     @State private var selection: Section? = .overview
 
+    private let groups: [(String, [Section])] = [
+        ("Dashboard", [.overview]),
+        ("Maintain", [.cleanup, .uninstaller, .duplicates, .biggest]),
+        ("Coming soon", [.speedup, .extensions, .diskMap, .hidden]),
+    ]
+
     var body: some View {
         NavigationSplitView {
-            List(Section.allCases, selection: $selection) { s in
-                Label(s.rawValue, systemImage: s.icon).tag(s)
+            List(selection: $selection) {
+                ForEach(groups, id: \.0) { group in
+                    SwiftUI.Section(group.0) {
+                        ForEach(group.1) { s in
+                            HStack(spacing: 10) {
+                                IconTile(symbol: s.icon, fill: s.gradient, size: 26)
+                                Text(s.rawValue)
+                            }
+                            .padding(.vertical, 2)
+                            .tag(s)
+                        }
+                    }
+                }
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 210)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
             switch selection ?? .overview {
             case .overview: OverviewView()
             case .cleanup: CleanupView()
-            case .uninstaller: ListScanView(title: "Uninstaller", scannerIDs: ["cleanup.updater_leftovers"],
-                                            blurb: "Leftover files from removed apps.", removable: false)
-            case .biggest: ListScanView(title: "Biggest Files", scannerIDs: ["file_manager.biggest_files"],
-                                        blurb: "Largest files in your home folder.", removable: false)
-            case .duplicates: ListScanView(title: "Duplicates", scannerIDs: ["duplicates"],
-                                           blurb: "Identical files. Review carefully before removing.", removable: true)
-            case let s: ComingSoonView(name: s.rawValue)
+            case .uninstaller: ListScanView(section: .uninstaller, scannerIDs: ["cleanup.updater_leftovers"],
+                                            removable: false)
+            case .biggest: ListScanView(section: .biggest, scannerIDs: ["file_manager.biggest_files"],
+                                        removable: false)
+            case .duplicates: ListScanView(section: .duplicates, scannerIDs: ["duplicates"],
+                                           removable: true)
+            case let s: ComingSoonView(section: s)
             }
         }
     }
 }
 
 struct ComingSoonView: View {
-    let name: String
+    let section: Section
     var body: some View {
-        VStack(spacing: 8) {
-            Text(name).font(.title)
-            Text("Coming soon").foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 18) {
+            IconTile(symbol: section.icon, fill: section.gradient, size: 88)
+            Text(section.rawValue).font(.system(size: 28, weight: .bold, design: .rounded))
+            Text(section.tagline).foregroundStyle(.secondary)
+            Pill(text: "Coming soon", color: section.color)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
