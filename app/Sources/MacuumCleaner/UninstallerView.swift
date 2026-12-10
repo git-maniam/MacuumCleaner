@@ -19,6 +19,7 @@ final class UninstallerModel: ObservableObject {
 
 struct UninstallerView: View {
     @ObservedObject var model: UninstallerModel
+    var trash: TrashModel
     @State private var search = ""
     @State private var sortKey = "Size"
     @State private var ascending = false
@@ -60,6 +61,7 @@ struct UninstallerView: View {
                     }.buttonStyle(.borderedProminent).tint(.red)
                     Button("Clear") { model.selected.removeAll() }
                 }
+                EmptyTrashButton(trash: trash)
                 Button { Task { await model.load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .disabled(model.loading)
             }

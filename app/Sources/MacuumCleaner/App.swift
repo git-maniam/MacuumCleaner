@@ -35,11 +35,12 @@ struct ContentView: View {
     @State private var selection: Section? = .overview
     // Owned here so scans and results survive switching tabs.
     @StateObject private var cleanupModel = ScanModel(scannerIDs: [
-        "cleanup.caches", "cleanup.logs", "cleanup.trash",
+        "cleanup.caches", "cleanup.logs",
         "cleanup.updater_leftovers", "cleanup.unused_languages",
     ])
     @StateObject private var uninstaller = UninstallerModel()
     @StateObject private var fda = FDAModel()
+    @StateObject private var trash = TrashModel()
     @StateObject private var biggestModel = ScanModel(scannerIDs: ["file_manager.biggest_files"])
     @StateObject private var hiddenModel = ScanModel(scannerIDs: ["hidden_files"], preselectSafe: false)
     @StateObject private var extensionsModel = ScanModel(scannerIDs: ["browser_extensions"], preselectSafe: false)
@@ -84,13 +85,14 @@ struct ContentView: View {
     @ViewBuilder private var detailContent: some View {
         switch selection ?? .overview {
         case .overview: OverviewView()
-        case .cleanup: CleanupView(model: cleanupModel)
-        case .uninstaller: UninstallerView(model: uninstaller)
-        case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: true)
-        case .duplicates: ListScanView(section: .duplicates, model: duplicatesModel, removable: true)
+        case .cleanup: CleanupView(model: cleanupModel, trash: trash)
+        case .uninstaller: UninstallerView(model: uninstaller, trash: trash)
+        case .biggest: ListScanView(section: .biggest, model: biggestModel, removable: true, trash: trash)
+        case .duplicates: ListScanView(section: .duplicates, model: duplicatesModel, removable: true, trash: trash)
         case .hidden:
             ListScanView(section: .hidden, model: hiddenModel, removable: true,
-                         subtitle: "Dotfiles and dot-folders that don't belong to an installed app. Nothing is pre-selected; review carefully.")
+                         subtitle: "Dotfiles and dot-folders that don't belong to an installed app. Nothing is pre-selected; review carefully.",
+                         trash: trash)
         case .extensions:
             ListScanView(section: .extensions, model: extensionsModel, removable: false,
                          subtitle: "Installed browser extensions (read-only). To remove one, use the browser's own extension settings.")

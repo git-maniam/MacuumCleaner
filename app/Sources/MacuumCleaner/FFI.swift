@@ -75,13 +75,15 @@ enum Core {
 
     /// Only call after explicit user confirmation.
     static func remove(_ items: [ScanItem]) async throws -> RemoveResult {
-        try await Task.detached(priority: .userInitiated) {
+        let r = try await Task.detached(priority: .userInitiated) {
             let json = try JSONEncoder().encode(items)
             guard let s = String(data: json, encoding: .utf8) else {
                 throw FFIError(message: "encoding failed")
             }
             return try decode(RemoveResult.self, try take(mc_remove(s, root, true)))
         }.value
+        await MainActor.run { NotificationCenter.default.post(name: .trashChanged, object: nil) }
+        return r
     }
 
     // MARK: FDA, apps, async scans
@@ -106,29 +108,33 @@ enum Core {
 
     /// Only call after explicit user confirmation.
     static func removeApp(bundlePath: String, leftovers: [ScanItem]) async throws -> RemoveResult {
-        try await Task.detached(priority: .userInitiated) {
+        let r = try await Task.detached(priority: .userInitiated) {
             let json = try JSONEncoder().encode(leftovers)
             guard let s = String(data: json, encoding: .utf8) else {
                 throw FFIError(message: "encoding failed")
             }
             return try decode(RemoveResult.self, try take(mc_remove_app(bundlePath, s, root, true)))
         }.value
+        await MainActor.run { NotificationCenter.default.post(name: .trashChanged, object: nil) }
+        return r
     }
 
     /// Admin retry for root-owned apps; shows the macOS password prompt.
     static func removeAppAdmin(bundlePath: String, leftovers: [ScanItem]) async throws -> RemoveResult {
-        try await Task.detached(priority: .userInitiated) {
+        let r = try await Task.detached(priority: .userInitiated) {
             let json = try JSONEncoder().encode(leftovers)
             guard let s = String(data: json, encoding: .utf8) else {
                 throw FFIError(message: "encoding failed")
             }
             return try decode(RemoveResult.self, try take(mc_remove_app_admin(bundlePath, s, root)))
         }.value
+        await MainActor.run { NotificationCenter.default.post(name: .trashChanged, object: nil) }
+        return r
     }
 
     /// One admin password prompt for several protected apps.
     static func removeAppsAdmin(_ apps: [(bundlePath: String, leftovers: [ScanItem])]) async throws -> RemoveResult {
-        try await Task.detached(priority: .userInitiated) {
+        let r = try await Task.detached(priority: .userInitiated) {
             struct In: Encodable { let bundle_path: String; let leftovers: [ScanItem] }
             let json = try JSONEncoder().encode(apps.map { In(bundle_path: $0.bundlePath, leftovers: $0.leftovers) })
             guard let s = String(data: json, encoding: .utf8) else {
@@ -136,11 +142,13 @@ enum Core {
             }
             return try decode(RemoveResult.self, try take(mc_remove_apps_admin(s, root)))
         }.value
+        await MainActor.run { NotificationCenter.default.post(name: .trashChanged, object: nil) }
+        return r
     }
 
     /// One admin prompt to permanently delete protected items already in the Trash.
     static func deleteTrashAdmin(paths: [String]) async throws -> RemoveResult {
-        try await Task.detached(priority: .userInitiated) {
+        let r = try await Task.detached(priority: .userInitiated) {
             struct In: Encodable { let path: String }
             let json = try JSONEncoder().encode(paths.map { In(path: $0) })
             guard let s = String(data: json, encoding: .utf8) else {
@@ -148,6 +156,8 @@ enum Core {
             }
             return try decode(RemoveResult.self, try take(mc_delete_trash_admin(s, root)))
         }.value
+        await MainActor.run { NotificationCenter.default.post(name: .trashChanged, object: nil) }
+        return r
     }
 
     static func loginItems() async throws -> [LoginItem] {

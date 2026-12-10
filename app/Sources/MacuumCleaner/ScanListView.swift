@@ -203,6 +203,7 @@ struct ScanResultList: View {
     let removable: Bool
     let section: Section
     var grouped = false
+    var trash: TrashModel? = nil
     @State private var confirming = false
     private var scannedOnce: Bool { model.hasScanned }
     private var trashOnlySelection: Bool {
@@ -227,6 +228,7 @@ struct ScanResultList: View {
                     Button("Cancel") { model.cancel() }.controlSize(.large)
                 }
                 Spacer()
+                if removable, let trash { EmptyTrashButton(trash: trash) }
                 if removable && !model.items.isEmpty {
                     Pill(text: "\(model.selectedItems.count) selected · \(formatBytes(model.selectedBytes))", color: section.color)
                     Button(role: .destructive) { confirming = true } label: {
@@ -333,10 +335,11 @@ struct ScanResultList: View {
 
 struct CleanupView: View {
     @ObservedObject var model: ScanModel
+    var trash: TrashModel
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HeaderBanner(section: .cleanup, subtitle: "Caches, logs, Trash, updater leftovers and unused languages")
-            ScanResultList(model: model, removable: true, section: .cleanup, grouped: true)
+            HeaderBanner(section: .cleanup, subtitle: "Caches, logs, updater leftovers and unused languages")
+            ScanResultList(model: model, removable: true, section: .cleanup, grouped: true, trash: trash)
         }.padding(24)
     }
 }
@@ -346,16 +349,17 @@ struct ListScanView: View {
     let removable: Bool
     var subtitle: String? = nil
     @ObservedObject var model: ScanModel
+    var trash: TrashModel? = nil
 
-    init(section: Section, model: ScanModel, removable: Bool, subtitle: String? = nil) {
-        self.section = section; self.removable = removable
+    init(section: Section, model: ScanModel, removable: Bool, subtitle: String? = nil, trash: TrashModel? = nil) {
+        self.section = section; self.removable = removable; self.trash = trash
         self.model = model; self.subtitle = subtitle
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HeaderBanner(section: section, subtitle: subtitle)
-            ScanResultList(model: model, removable: removable, section: section)
+            ScanResultList(model: model, removable: removable, section: section, trash: trash)
         }.padding(24)
     }
 }
